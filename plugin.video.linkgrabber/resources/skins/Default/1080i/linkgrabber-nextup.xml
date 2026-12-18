@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Link Grabber: the "Next episode" box in the bottom-right corner near the end of an episode.
+     Opened by service.py (nextup.py) with show(), so the video keeps playing underneath.
+     The card is 820 x 340 at 1080i; both buttons are 120 px tall so they are easy to tap on a phone. -->
+<window>
+  <defaultcontrol always="true">3001</defaultcontrol>
+  <zorder>1</zorder>
+  <coordinates>
+    <left>1040</left>
+    <top>680</top>
+  </coordinates>
+  <controls>
+    <control type="group">
+      <animation type="WindowOpen" reversible="false">
+        <effect type="fade" start="0" end="100" time="250"/>
+        <effect type="slide" start="0,80" end="0,0" time="320" tween="cubic" easing="out"/>
+      </animation>
+      <animation type="WindowClose" reversible="false">
+        <effect type="fade" start="100" end="0" time="180"/>
+      </animation>
+
+      <!-- soft shadow and the dark card -->
+      <control type="image">
+        <left>-18</left><top>-12</top><width>856</width><height>372</height>
+        <texture border="20" colordiffuse="B3FFFFFF">lg_shadow.png</texture>
+      </control>
+      <control type="image">
+        <left>0</left><top>0</top><width>820</width><height>340</height>
+        <texture colordiffuse="F21B2436">lg_white.png</texture>
+      </control>
+      <control type="image">
+        <left>0</left><top>0</top><width>820</width><height>4</height>
+        <texture colordiffuse="FF5AD8FF">lg_white.png</texture>
+      </control>
+
+      <!-- picture of the show (the Link Grabber logo if there isn't one) -->
+      <control type="image">
+        <left>28</left><top>28</top><width>208</width><height>117</height>
+        <texture colordiffuse="FF0B0F19">lg_white.png</texture>
+      </control>
+      <control type="image">
+        <left>28</left><top>28</top><width>208</width><height>117</height>
+        <aspectratio>keep</aspectratio>
+        <texture>lg_logo.png</texture>
+        <visible>String.IsEmpty(Window.Property(nextup.thumb))</visible>
+      </control>
+      <control type="image">
+        <left>28</left><top>28</top><width>208</width><height>117</height>
+        <aspectratio>keep</aspectratio><fadetime>200</fadetime>
+        <texture background="true" fallback="lg_logo.png">$INFO[Window.Property(nextup.thumb)]</texture>
+        <visible>!String.IsEmpty(Window.Property(nextup.thumb))</visible>
+      </control>
+
+      <!-- UP NEXT / episode name / countdown -->
+      <control type="label">
+        <left>260</left><top>24</top><width>532</width><height>36</height>
+        <font>font25_title</font><textcolor>FF5AD8FF</textcolor><aligny>center</aligny>
+        <label>$INFO[Window.Property(nextup.header)]</label>
+      </control>
+      <control type="label">
+        <left>260</left><top>60</top><width>532</width><height>52</height>
+        <font>font36_title</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+        <scroll>true</scroll>
+        <label>$INFO[Window.Property(nextup.title)]</label>
+      </control>
+      <control type="label">
+        <left>260</left><top>112</top><width>532</width><height>38</height>
+        <font>font27</font><textcolor>FFB8C3D3</textcolor><aligny>center</aligny>
+        <label>$INFO[Window.Property(nextup.countdown)]</label>
+      </control>
+
+      <!-- bar that fills up until the next episode starts -->
+      <control type="progress" id="3003">
+        <left>28</left><top>166</top><width>764</width><height>8</height>
+        <texturebg colordiffuse="33FFFFFF">lg_white.png</texturebg>
+        <midtexture colordiffuse="FF5AD8FF">lg_white.png</midtexture>
+        <visible>!String.IsEmpty(Window.Property(nextup.timer))</visible>
+      </control>
+
+      <!-- the two big buttons -->
+      <control type="button" id="3001">
+        <left>28</left><top>192</top><width>500</width><height>120</height>
+        <font>font32_title</font><align>center</align><aligny>center</aligny>
+        <textcolor>FFF2F5FA</textcolor><focusedcolor>FF0B0F19</focusedcolor>
+        <texturefocus border="28" colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
+        <texturenofocus border="28" colordiffuse="40FFFFFF">lg_pill.png</texturenofocus>
+        <pulseonselect>false</pulseonselect>
+        <label>$INFO[Window.Property(nextup.button)]</label>
+        <onleft>3002</onleft>
+        <onright>3002</onright>
+        <onup>3001</onup>
+        <ondown>3001</ondown>
+      </control>
+      <control type="button" id="3002">
+        <left>548</left><top>192</top><width>244</width><height>120</height>
+        <font>font30_title</font><align>center</align><aligny>center</aligny>
+        <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
+        <texturefocus border="28" colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
+        <texturenofocus border="28" colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
+        <pulseonselect>false</pulseonselect>
+        <label>$INFO[Window.Property(nextup.dismiss)]</label>
+        <onleft>3001</onleft>
+        <onright>3001</onright>
+        <onup>3002</onup>
+        <ondown>3002</ondown>
+      </control>
+    </control>
+  </controls>
+</window>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="repository.linkgrabber" name="Link Grabber Repository" version="1.0.0" provider-name="Me">
+  <extension point="xbmc.addon.repository" name="Link Grabber Repository">
+    <dir>
+      <info compressed="false">https://hopsophop10-creator.github.io/kodi-link-grabber/zips/addons.xml</info>
+      <checksum>https://hopsophop10-creator.github.io/kodi-link-grabber/zips/addons.xml.md5</checksum>
+      <datadir zip="true">https://hopsophop10-creator.github.io/kodi-link-grabber/zips/</datadir>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Automatic updates for Link Grabber</summary>
+    <description lang="en_GB">Install this repository once so Kodi automatically keeps Link Grabber up to date.</description>
+    <platform>all</platform>
+    <assets>
+      <icon>resources/icon.png</icon>
+      <fanart>resources/fanart.jpg</fanart>
+    </assets>
+  </extension>
+</addon>

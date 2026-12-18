@@ -1,0 +1,5 @@
+docs/zips/addons.xml text eol=lf
+docs/zips/addons.xml.md5 text eol=lf
+*.zip binary
+*.png binary
+*.jpg binary
