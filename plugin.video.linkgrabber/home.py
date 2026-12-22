@@ -26,6 +26,10 @@ CONTINUE_ROW, SITES_ROW = 301, 302
 POSTER_ROWS = (CONTINUE_ROW, SITES_ROW)   # top to bottom
 XML_TV = "linkgrabber-home.xml"       # both made by tests/make_home_xml.py
 XML_PHONE = "linkgrabber-home-phone.xml"
+XML_TABLET = "linkgrabber-home-tablet.xml"
+XML_IPHONE = "linkgrabber-home-iphone.xml"
+SHAPES = {XML_TV: 1.778, XML_TABLET: 1.333, XML_IPHONE: 1.973, XML_PHONE: 2.167}      # width / height
+LAST_LIST = "linkgrabber.lastlist"    # on Kodi's main window: the list last opened from the home screen
 HOME_PROP = "linkgrabber.home"        # on Kodi's main window: the home screen's window id while it's open
 
 
@@ -34,32 +38,17 @@ def plugin_url(**query):
 
 
 def open_list(url):
-    """Opens one of Link Grabber's normal lists on top of the home screen (Back returns here)."""
+    """Opens one of Link Grabber's normal lists on top of the home screen (Back returns here).
+    Asked for the same address twice in a row, Kodi goes back to wherever you had got to from it, instead of
+    opening it: so every second time the address is a little different."""
+    window = xbmcgui.Window(10000)
+    if window.getProperty(LAST_LIST) == url:
+        url += "&again=1"
+    window.setProperty(LAST_LIST, url)
     xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % url)
 
 
-def phone_layout():
-    """True = use the phone/tablet layout (big touch buttons). Setting "Screen layout": 0 Auto, 1 TV, 2 Phone.
-    Auto: iPhone/iPad -> phone. Android -> phone, except when the screen is TV-shaped (16:9), because
-    Android TV boxes (Fire TV, Shield, Chromecast...) run Android too; phones are wider than 16:9 and
-    tablets narrower. Apple TV, Windows, Mac, Linux -> TV. Anyone can override it in the settings."""
-    choice = xbmcaddon.Addon("plugin.video.linkgrabber").getSetting("screen_layout")   # fresh read
-    if choice in ("1", "2"):
-        return choice == "2"
-    cond = xbmc.getCondVisibility
-    if cond("System.Platform.TVOS"):
-        return False
-    if cond("System.Platform.IOS"):
-        return True
-    if not cond("System.Platform.Android"):
-        return False
-    try:
-        width = int(xbmc.getInfoLabel("System.ScreenWidth"))
-        height = int(xbmc.getInfoLabel("System.ScreenHeight"))
-        ratio = max(width, height) / float(min(width, height))
-    except (ValueError, ZeroDivisionError):
-        return True
-    return not 1.74 <= ratio <= 1.80
+from lgscreen import phone_layout   # noqa: E402  (kept where the home screen and helper can both use it)
 
 
 def make_tile(label, thumb="", fanart="", plot="", info="", action="", url="", extra=None):
@@ -70,6 +59,29 @@ def make_tile(label, thumb="", fanart="", plot="", info="", action="", url="", e
     for key, value in (extra or {}).items():
         item.setProperty(key, value)
     return item
+
+
+def time_left(entry):
+    minutes = int(round(((entry.get("total") or 0) - entry.get("pos", 0)) / 60.0))
+    if minutes < 1:
+        return "Almost finished" if entry.get("total") else "Stopped at " + lghistory.clock(entry.get("pos"))
+    if minutes < 60:
+        return "%d min left" % minutes
+    return "%d hr %d min left" % divmod(minutes, 60)
+
+
+def layout_file(phone):
+    """The layout drawn for the shape closest to this screen's (see tests/make_home_xml.py)."""
+    if not phone:
+        return XML_TV
+    try:
+        width, height = xbmcgui.getScreenWidth(), xbmcgui.getScreenHeight()
+        shape = max(width, height) / float(min(width, height))
+    except Exception:
+        return XML_PHONE
+    if shape > 2 and xbmc.getCondVisibility("System.Platform.IOS"):
+        return XML_IPHONE                     # Kodi keeps clear of the notch, so it has less width than the screen
+    return min(SHAPES, key=lambda name: abs(SHAPES[name] - shape))
 
 
 class Home(xbmcgui.WindowXML):
@@ -84,6 +96,7 @@ class Home(xbmcgui.WindowXML):
         super().__init__(*args, **kwargs)
         self.phone = False        # set by main() before the window opens
         self.relaunch = False     # True = closed only to reopen with the other layout
+        self.latest = self.hero_item = None   # the video last watched / the one the big title shows
         self.hero_key = None      # what the big picture is showing, so it's only redrawn when that changes
 
     # ---------- filling the screen ----------
@@ -97,6 +110,8 @@ class Home(xbmcgui.WindowXML):
             xbmc.log("[Link Grabber home] window id not saved: %s" % err, xbmc.LOGWARNING)
         self.fill_personal_rows()
         self.update_hero()
+        if self.latest is None:   # no Resume button to start on
+            self.setFocusId(102)
 
     def fill_personal_rows(self):
         """Continue watching and your websites - refreshed every time you come back to the home screen.
@@ -109,10 +124,16 @@ class Home(xbmcgui.WindowXML):
             if lghistory.is_finished(e) or e.get("pos", 0) <= 30:
                 continue
             title = e.get("title") or "Video"
-            info = "Stopped at %s of %s" % (lghistory.clock(e["pos"]), lghistory.clock(e.get("total")))
+            info = time_left(e)
             tiles.append(make_tile(title, e.get("image", ""), e.get("image", ""), e.get("page", ""), info,
-                                   "replay", e.get("replay") or key, {"progress": "1"}))
+                                   "replay", e.get("replay") or key))
+            try:                  # draws the red line under the picture
+                tiles[-1].getVideoInfoTag().setResumePoint(float(e["pos"]), float(e.get("total") or 0))
+            except Exception:
+                pass
         cont.addItems(tiles)
+        self.latest, self.hero_key = (tiles[0] if tiles else None), None
+        self.hero_item = None
 
         sites = self.getControl(SITES_ROW)
         sites.reset()
@@ -126,7 +147,7 @@ class Home(xbmcgui.WindowXML):
                 continue
             tiles.append(make_tile(site.get("name") or lg.host_of(site["url"]), site.get("image", ""),
                                    site.get("image", ""), site["url"], "Your website", "site", site["url"]))
-        tiles.append(make_tile("+  Open a website", "", "", "Type in any web address.", "", "type", ""))
+        tiles.append(make_tile("Open a website", "", "", "Type in any web address.", "", "type", ""))
         sites.addItems(tiles)
 
     # ---------- the big picture at the top follows what's highlighted ----------
@@ -140,20 +161,24 @@ class Home(xbmcgui.WindowXML):
         return None
 
     def update_hero(self):
-        item = self.focused_item()
-        if item is None:
-            if not self.getProperty("hero.title"):
-                self.setProperty("hero.title", "Find something to watch")
-                self.setProperty("hero.plot", "Pick a website below, search HiMovies, or open any website.")
-            return
-        key = (self.focus_id(), item.getLabel(), item.getProperty("url"))
+        """The big title and picture: the video you were last watching - or, with a remote or mouse,
+        whatever is highlighted in the rows."""
+        if not self.phone and self.hero_item is not None and self.focus_id() == 110:
+            return                # on the Resume / Open button: it's for the one that was highlighted
+        item = self.focused_item() if not self.phone else None
+        if item is None or item.getProperty("action") == "type":
+            item = self.latest
+        key = (item.getLabel(), item.getProperty("url")) if item else ()
         if key == self.hero_key:
-            return                # same poster as before: nothing to redraw
+            return                # same as before: nothing to redraw
         self.hero_key = key
-        self.setProperty("hero.title", item.getProperty("title") or item.getLabel())
-        self.setProperty("hero.info", item.getProperty("info"))
-        self.setProperty("hero.plot", item.getProperty("plot"))
-        self.setProperty("hero.fanart", item.getArt("fanart"))
+        self.hero_item = item
+        resume = item is not None and item.getProperty("action") == "replay"
+        self.setProperty("hero.title", item.getLabel() if item else "Find something to watch")
+        self.setProperty("hero.info", item.getProperty("info") if item else "Open any website and play its videos.")
+        self.setProperty("hero.fanart", item.getArt("fanart") if item else "")
+        self.setProperty("hero.button", "Resume" if resume else "Open")
+        self.setProperty("hero.resume", "1" if item else "")
 
     def onFocus(self, control_id):
         self.update_hero()
@@ -176,7 +201,7 @@ class Home(xbmcgui.WindowXML):
         fid = self.focus_id()
         if fid not in POSTER_ROWS:
             if direction > 0:                 # from the buttons at the top: a row that's on screen
-                self.setFocusId(200)
+                self.setFocusId(CONTINUE_ROW if self.latest else SITES_ROW)
             return
         here = POSTER_ROWS.index(fid)
         for row_id in (POSTER_ROWS[here + 1:] if direction > 0 else POSTER_ROWS[:here][::-1]):
@@ -195,6 +220,9 @@ class Home(xbmcgui.WindowXML):
             self.search()
         elif control_id == 102:
             self.type_address()
+        elif control_id == 110:
+            if self.hero_item:
+                self.activate(self.hero_item)
         elif control_id == 104:
             open_list(plugin_url(mode="menu"))
         elif control_id == 105:
@@ -210,7 +238,8 @@ class Home(xbmcgui.WindowXML):
     def activate(self, item):
         action, url = item.getProperty("action"), item.getProperty("url")
         if action == "replay":
-            xbmc.executebuiltin("PlayMedia(%s)" % url)
+            # carries straight on, without asking "resume or start again?"
+            xbmc.executebuiltin("PlayMedia(%s&resume=1)" % url if "?" in url else "PlayMedia(%s)" % url)
         elif action == "site":
             open_list(plugin_url(mode="browse", url=url, mine="1"))
         elif action == "type":
@@ -253,8 +282,12 @@ def main():
     try:
         while True:
             phone = phone_layout()
-            window = Home(XML_PHONE if phone else XML_TV, ADDON.getAddonInfo("path"), "Default", "1080i")
+            window = Home(layout_file(phone), ADDON.getAddonInfo("path"), "Default", "1080i")
             window.phone = phone
+            # Kodi keeps each window once in its trail of windows to go back to. If its Videos window is already
+            # there, under the home screen, opening a list would drop the home screen from the trail, and Back
+            # from the list would miss it. So start the trail afresh.
+            xbmc.executebuiltin("ActivateWindow(Home)", True)
             window.doModal()
             again = window.relaunch
             del window

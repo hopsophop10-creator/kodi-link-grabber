@@ -10,6 +10,15 @@
     <top>680</top>
   </coordinates>
   <controls>
+    <!-- the rest of the screen: a tap beside the card opens the player's menu, as it does without the box -->
+    <control type="button" id="3000">
+      <left>-1040</left><top>-680</top><width>1920</width><height>1080</height>
+      <label></label>
+      <texturefocus>lg_blank.png</texturefocus>
+      <texturenofocus>lg_blank.png</texturenofocus>
+      <visible>String.IsEqual(Window.Property(nextup.mode),playing)</visible>
+      <onleft>3001</onleft><onright>3001</onright><onup>3001</onup><ondown>3001</ondown>
+    </control>
     <control type="group">
       <animation type="WindowOpen" reversible="false">
         <effect type="fade" start="0" end="100" time="250"/>
@@ -19,53 +28,44 @@
         <effect type="fade" start="100" end="0" time="180"/>
       </animation>
 
-      <!-- soft shadow and the dark card -->
-      <control type="image">
-        <left>-18</left><top>-12</top><width>856</width><height>372</height>
-        <texture border="20" colordiffuse="B3FFFFFF">lg_shadow.png</texture>
-      </control>
+      <!-- the dark card -->
       <control type="image">
         <left>0</left><top>0</top><width>820</width><height>340</height>
-        <texture colordiffuse="F21B2436">lg_white.png</texture>
-      </control>
-      <control type="image">
-        <left>0</left><top>0</top><width>820</width><height>4</height>
-        <texture colordiffuse="FF5AD8FF">lg_white.png</texture>
+        <texture border="20" colordiffuse="F217171D">lg_button_864.png</texture>
       </control>
 
-      <!-- picture of the show (the Link Grabber logo if there isn't one) -->
+      <!-- picture of the show (the Link Grabber logo if there isn't one), its corners rounded off -->
       <control type="image">
-        <left>28</left><top>28</top><width>208</width><height>117</height>
-        <texture colordiffuse="FF0B0F19">lg_white.png</texture>
+        <left>28</left><top>28</top><width>216</width><height>121</height>
+        <texture colordiffuse="FF25252E">lg_white.png</texture>
       </control>
       <control type="image">
-        <left>28</left><top>28</top><width>208</width><height>117</height>
+        <left>28</left><top>28</top><width>216</width><height>121</height>
         <aspectratio>keep</aspectratio>
-        <texture>lg_logo.png</texture>
         <visible>String.IsEmpty(Window.Property(nextup.thumb))</visible>
+        <texture>lg_logo.png</texture>
       </control>
       <control type="image">
-        <left>28</left><top>28</top><width>208</width><height>117</height>
-        <aspectratio>keep</aspectratio><fadetime>200</fadetime>
-        <texture background="true" fallback="lg_logo.png">$INFO[Window.Property(nextup.thumb)]</texture>
+        <left>28</left><top>28</top><width>216</width><height>121</height>
+        <aspectratio>scale</aspectratio><fadetime>200</fadetime>
         <visible>!String.IsEmpty(Window.Property(nextup.thumb))</visible>
+        <texture background="true" fallback="lg_logo.png">$INFO[Window.Property(nextup.thumb)]</texture>
+      </control>
+      <control type="image">
+        <left>28</left><top>28</top><width>216</width><height>121</height>
+        <texture colordiffuse="FF17171D">lg_corners_card.png</texture>
       </control>
 
-      <!-- UP NEXT / episode name / countdown -->
+      <!-- episode name / countdown -->
       <control type="label">
-        <left>260</left><top>24</top><width>532</width><height>36</height>
-        <font>font25_title</font><textcolor>FF5AD8FF</textcolor><aligny>center</aligny>
-        <label>$INFO[Window.Property(nextup.header)]</label>
-      </control>
-      <control type="label">
-        <left>260</left><top>60</top><width>532</width><height>52</height>
+        <left>268</left><top>38</top><width>524</width><height>54</height>
         <font>font36_title</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         <scroll>true</scroll>
         <label>$INFO[Window.Property(nextup.title)]</label>
       </control>
       <control type="label">
-        <left>260</left><top>112</top><width>532</width><height>38</height>
-        <font>font27</font><textcolor>FFB8C3D3</textcolor><aligny>center</aligny>
+        <left>268</left><top>94</top><width>524</width><height>42</height>
+        <font>font27</font><textcolor>FFB9B9C3</textcolor><aligny>center</aligny>
         <label>$INFO[Window.Property(nextup.countdown)]</label>
       </control>
 
@@ -73,7 +73,7 @@
       <control type="progress" id="3003">
         <left>28</left><top>166</top><width>764</width><height>8</height>
         <texturebg colordiffuse="33FFFFFF">lg_white.png</texturebg>
-        <midtexture colordiffuse="FF5AD8FF">lg_white.png</midtexture>
+        <midtexture colordiffuse="FFF5333F">lg_white.png</midtexture>
         <visible>!String.IsEmpty(Window.Property(nextup.timer))</visible>
       </control>
 
@@ -81,9 +81,9 @@
       <control type="button" id="3001">
         <left>28</left><top>192</top><width>500</width><height>120</height>
         <font>font32_title</font><align>center</align><aligny>center</aligny>
-        <textcolor>FFF2F5FA</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-        <texturefocus border="28" colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-        <texturenofocus border="28" colordiffuse="40FFFFFF">lg_pill.png</texturenofocus>
+        <textcolor>FFFFFFFF</textcolor><focusedcolor>FF0C0C10</focusedcolor>
+        <texturefocus border="20" colordiffuse="FFFFFFFF">lg_button_420.png</texturefocus>
+        <texturenofocus border="20" colordiffuse="33FFFFFF">lg_button_420.png</texturenofocus>
         <pulseonselect>false</pulseonselect>
         <label>$INFO[Window.Property(nextup.button)]</label>
         <onleft>3002</onleft>
@@ -91,12 +91,22 @@
         <onup>3001</onup>
         <ondown>3001</ondown>
       </control>
+      <control type="image">
+        <left>66</left><top>228</top><width>48</width><height>48</height><aspectratio>keep</aspectratio>
+        <visible>Control.HasFocus(3001)</visible>
+        <texture colordiffuse="FF0C0C10">lg_play.png</texture>
+      </control>
+      <control type="image">
+        <left>66</left><top>228</top><width>48</width><height>48</height><aspectratio>keep</aspectratio>
+        <visible>!Control.HasFocus(3001)</visible>
+        <texture colordiffuse="FFFFFFFF">lg_play.png</texture>
+      </control>
       <control type="button" id="3002">
         <left>548</left><top>192</top><width>244</width><height>120</height>
         <font>font30_title</font><align>center</align><aligny>center</aligny>
-        <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-        <texturefocus border="28" colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-        <texturenofocus border="28" colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
+        <textcolor>FFFFFFFF</textcolor><focusedcolor>FF0C0C10</focusedcolor>
+        <texturefocus border="20" colordiffuse="FFFFFFFF">lg_button_300.png</texturefocus>
+        <texturenofocus border="20" colordiffuse="33FFFFFF">lg_button_300.png</texturenofocus>
         <pulseonselect>false</pulseonselect>
         <label>$INFO[Window.Property(nextup.dismiss)]</label>
         <onleft>3001</onleft>

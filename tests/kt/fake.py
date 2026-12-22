@@ -2,7 +2,7 @@ import sys, types, urllib.parse, json
 out=[]; STATE={"input":"", "menu":0, "props":{}}
 def mod(n): m=types.ModuleType(n); sys.modules[n]=m; return m
 xb=mod("xbmc"); xb.log=lambda *a:None; xb.LOGINFO=1; xb.LOGWARNING=2; xb.sleep=lambda ms:None
-xb.executebuiltin=lambda c: out.append(("BUILTIN", c))
+xb.executebuiltin = lambda c, *_: out.append(("BUILTIN", c))
 xa=mod("xbmcaddon")
 class A:
     def getSetting(s,k): return ""
@@ -107,4 +107,10 @@ class Action:
     def __init__(s,i=0): s.i=i
     def getId(s): return s.i
 for _n, _v in (("WindowXMLDialog", WindowXMLDialog), ("Action", Action)):
+    if not hasattr(g, _n): setattr(g, _n, _v)
+
+# ---- things added for the redesigned home screen and player buttons ----
+for _n, _v in (("getSkinDir", lambda: "skin.other"),):
+    if not hasattr(xb, _n): setattr(xb, _n, _v)
+for _n, _v in (("getScreenWidth", lambda: 1600), ("getScreenHeight", lambda: 720)):
     if not hasattr(g, _n): setattr(g, _n, _v)

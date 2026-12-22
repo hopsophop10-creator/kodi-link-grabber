@@ -8,9 +8,11 @@ import xbmcgui
 
 XML = "linkgrabber-nextup.xml"
 NEXT_BUTTON = 3001
+BESIDE = 3000                   # everything around the card (only while the episode is still playing)
 DISMISS_BUTTON = 3002
 TIMER_BAR = 3003
 BACK_ACTIONS = (9, 10, 92)      # parent folder, previous menu, back
+MENU_ACTION = 163               # the remote's button for the player's menu
 STOP_ACTION = 13                # the remote's Stop button
 NEXT_ACTION = 14                # the remote's "skip to next" button
 
@@ -18,21 +20,21 @@ NEXT_ACTION = 14                # the remote's "skip to next" button
 class NextUp(xbmcgui.WindowXMLDialog):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.choice = None      # "next", "dismiss" or "stop", once something has been pressed
+        self.choice = None      # "next", "dismiss", "stop" or "menu", once something has been pressed
         self.closed = False
 
     # ---------- what the box says ----------
     def setup(self, title, image="", mode="playing"):
         """mode "playing": shown during the last seconds of an episode.
         mode "countdown": the episode has ended and the next one starts in a few seconds."""
-        self.setProperty("nextup.header", "UP NEXT")
         self.setProperty("nextup.title", title)
         self.setProperty("nextup.thumb", image or "")
+        self.setProperty("nextup.mode", mode)
         if mode == "countdown":
-            self.setProperty("nextup.button", "►  Play now")
+            self.setProperty("nextup.button", "Play now")
             self.setProperty("nextup.dismiss", "Cancel")
         else:
-            self.setProperty("nextup.button", "►  Next episode")
+            self.setProperty("nextup.button", "Next episode")
             self.setProperty("nextup.dismiss", "Dismiss")
 
     def count(self, left, out_of, autoplay=True):
@@ -63,6 +65,8 @@ class NextUp(xbmcgui.WindowXMLDialog):
             self.pick("next")
         elif control_id == DISMISS_BUTTON:
             self.pick("dismiss")
+        elif control_id == BESIDE:
+            self.pick("menu")
 
     def onAction(self, action):
         action_id = action.getId()
@@ -72,6 +76,8 @@ class NextUp(xbmcgui.WindowXMLDialog):
             self.pick("next")
         elif action_id == STOP_ACTION:
             self.pick("stop")
+        elif action_id == MENU_ACTION and self.getProperty("nextup.mode") == "playing":
+            self.pick("menu")
 
     def pick(self, choice):
         if self.choice is None:

@@ -285,7 +285,10 @@ class Sim:
     events = []           # (when, what) - when(player) -> bool
     fullscreen = True
     osd = False           # Kodi's player menu is on screen
+    paused = False
     modal = False         # a question / settings window is on screen
+    fading = 0.0          # until when the countdown window is still closing
+    fade = 0.7            # how long that takes
     settings = {}
 
 
@@ -316,8 +319,7 @@ class SimPlayer:
         return s.file
 
     def play(s, url, item=None):
-        s.played.append((url, item.label if item else ""))
-        s.file = None                      # the current video makes way for the next one
+        raise AssertionError("player.play() of an add-on link froze Kodi on an iPhone: use PlayMedia")
 
     def stop(s):
         s.file = None
@@ -341,7 +343,7 @@ class SimMonitor:
             raise RuntimeError("the helper never finished")
         p = service.player
         if p.file is not None:
-            p.pos = min(p.total, p.pos + t)
+            p.pos = min(p.total, p.pos + (0 if Sim.paused else t))
             if p.pos >= p.total:            # the video reached its end by itself
                 p.file = None
                 p.onPlayBackEnded()
@@ -367,8 +369,35 @@ class SimAddon:
 
 
 xbmc.Player, xbmc.Monitor = SimPlayer, SimMonitor
-xbmc.getCondVisibility = lambda cond: (Sim.osd if cond.startswith("Window.IsVisible(videoosd)")
-                                         else Sim.modal if cond == "System.HasActiveModalDialog" else Sim.fullscreen)
+
+
+def condition(cond):
+    if cond.startswith("System.Platform."):
+        return False
+    if cond == "Window.IsVisible(videoosd)":
+        return Sim.osd
+    if cond.startswith("Player.Paused"):
+        return Sim.paused
+    if cond == "System.HasActiveModalDialog":
+        return Sim.modal
+    if cond == "Window.IsVisible(progressdialog)":
+        return Sim.clock < Sim.fading
+    return Sim.fullscreen and not Sim.osd
+
+
+def play_media(command, *a):
+    """Kodi's PlayMedia(link,noresume): the current video makes way for the next one."""
+    fake.out.append(("BUILTIN", command))
+    if command.startswith("PlayMedia("):
+        if condition("Window.IsVisible(progressdialog)"):
+            raise AssertionError("a video started while the countdown window was closing: that freezes an iPhone")
+        link, how = command[len("PlayMedia("):-1].rsplit(",", 1)
+        service.player.played.append((link, how))
+        service.player.file = None
+
+
+xbmc.getCondVisibility = condition
+xbmc.executebuiltin = play_media
 xbmcaddon.Addon = lambda *a, **k: SimAddon()
 xbmcgui.ListItem = fake.LI
 
@@ -396,7 +425,7 @@ INFO = {"key": "test-episode", "title": "Space Patrol S01E03", "next": NEXT, "ne
 def playback(total=600, start=500, settings=None, events=(), info=None, fullscreen=True):
     """Plays a pretend episode from `start` seconds and lets the helper follow it to the end."""
     Sim.settings = dict({"nextup_button": True, "nextup_seconds": 40, "autoplay_next": True,
-                         "countdown_seconds": 10}, **(settings or {}))
+                         "countdown_seconds": 10, "skip_buttons": False}, **(settings or {}))
     Sim.events, Sim.fullscreen, Sim.osd = list(events), fullscreen, False
     BOXES.clear(), TEXTS.clear(), fake.out.clear()
     fake.STATE["props"].clear()
@@ -430,19 +459,19 @@ try:
     check("box appears 40 s before the end (at 9:20 of 10:00)", 559 <= shown_at.get("t", 0) <= 561, shown_at)
     check("...shown with show() - the video keeps playing (never doModal)",
           ("WINDOW", "show", "linkgrabber-nextup.xml") in fake.out and not any(x[:2] == ("WINDOW", "modal") for x in fake.out))
-    check("...its button says '►  Next episode' and names the episode",
-          box() and box().props.get("nextup.button") == "►  Next episode"
+    check("...its button says 'Next episode' and names the episode",
+          box() and box().props.get("nextup.button") == "Next episode"
           and box().props.get("nextup.title") == "Space Patrol S02E01 · Return", box() and box().props)
     check("...it counts down 'Starts in 40 seconds' ... 'Starts in 1 second'",
           "Starts in 40 seconds" in TEXTS and "Starts in 1 second" in TEXTS, TEXTS[:3] + TEXTS[-3:])
     check("...the bar fills up", box() and box().percent.get(3003, 0) > 95, box() and box().percent)
-    check("...then the next episode starts by itself", played == [(NEXT, "Space Patrol S02E01 · Return")], played)
+    check("...then the next episode starts by itself", played == [(NEXT, "noresume")], played)
     check("...the box is closed", box() and not box().visible)
     check("...and the episode is saved as finished", entry.get("done") is True and entry.get("pos") == 0, entry)
 
     # b) pressing Next episode
     played, entry = playback(events=[(at(570), lambda p: box().onClick(3001))])
-    check("pressing Next episode (at 9:30) plays the next one straight away", played == [(NEXT, "Space Patrol S02E01 · Return")]
+    check("pressing Next episode (at 9:30) plays the next one straight away", played == [(NEXT, "noresume")]
           and service.player.pos < 572, (played, service.player.pos))
     check("...and the episode is saved as finished", entry.get("done") is True, entry)
 
@@ -474,12 +503,12 @@ try:
 
     # g) "Show Next episode button" off -> no box while playing; a countdown after the end instead
     played, entry = playback(settings={"nextup_button": False})
-    shown_while_playing = [b for b in BOXES if b.props.get("nextup.button") == "►  Next episode"]
+    shown_while_playing = [b for b in BOXES if b.props.get("nextup.button") == "Next episode"]
     check("button setting off: no box during the episode", not shown_while_playing, len(BOXES))
-    check("...a countdown box after the end ('►  Play now' / 'Cancel', from 10 s)",
-          box() and box().props.get("nextup.button") == "►  Play now" and box().props.get("nextup.dismiss") == "Cancel"
+    check("...a countdown box after the end ('Play now' / 'Cancel', from 10 s)",
+          box() and box().props.get("nextup.button") == "Play now" and box().props.get("nextup.dismiss") == "Cancel"
           and "Starts in 10 seconds" in TEXTS, (box() and box().props, TEXTS[:2]))
-    check("...then the next episode plays", played == [(NEXT, "Space Patrol S02E01 · Return")], played)
+    check("...then the next episode plays", played == [(NEXT, "noresume")], played)
 
     # h) countdown seconds setting is used
     played, entry = playback(settings={"nextup_button": False, "countdown_seconds": 5})
@@ -502,13 +531,13 @@ try:
     # k) not in full-screen (browsing the menus while it plays): no box; countdown after the end
     played, entry = playback(fullscreen=False)
     check("not full-screen: no box during the episode",
-          not [b for b in BOXES if b.props.get("nextup.button") == "►  Next episode"], len(BOXES))
-    check("...the countdown after the end still starts the next one", played == [(NEXT, "Space Patrol S02E01 · Return")], played)
+          not [b for b in BOXES if b.props.get("nextup.button") == "Next episode"], len(BOXES))
+    check("...the countdown after the end still starts the next one", played == [(NEXT, "noresume")], played)
 
     # l) stopped at 95% before the box appeared (credits): the countdown offers the next one
     played, entry = playback(total=2000, start=1880, events=[(at(1900), lambda p: p.stop())])
     check("stopped during the credits (95%) before the box: countdown, then next", BOXES and
-          box().props.get("nextup.button") == "►  Play now" and played and played[0][0] == NEXT, played)
+          box().props.get("nextup.button") == "Play now" and played and played[0][0] == NEXT, played)
 
     # m) stopped half way: nothing
     played, entry = playback(total=2000, start=900, events=[(at(1000), lambda p: p.stop())])
@@ -555,6 +584,105 @@ try:
     saved = json.load(open(HIST, encoding="utf-8")).get("late-notice", {})
     check("a just-started video is followed even if Kodi's start notice is late", abs(saved.get("pos", 0) - 50) < 2, saved)
 
+    # t) a tap beside the box opens Kodi's menu; the box makes way for it and then comes back
+    real_builtin, asked = xbmc.executebuiltin, []
+
+    def builtin(command, *a):
+        asked.append(command)
+        if command == "ActivateWindow(videoosd)":
+            Sim.osd = True
+        else:
+            real_builtin(command)
+
+    xbmc.executebuiltin = builtin
+    seen = {}
+    played, entry = playback(events=[
+        (at(565), lambda p: box().onClick(3000)),
+        (at(570), lambda p: seen.update(menu=Sim.osd, up=any(b.visible for b in BOXES), shown=len(BOXES))),
+        (at(575), lambda p: setattr(Sim, "osd", False)),
+        (at(580), lambda p: seen.update(back=len(BOXES) == 2 and BOXES[1].visible))])
+    xbmc.executebuiltin = real_builtin
+    check("a tap beside the box opens the player's menu, with the box out of the way",
+          seen.get("menu") and not seen.get("up") and seen.get("shown") == 1, (seen, asked))
+    check("...and it comes back when the menu closes", seen.get("back") and len(played) == 1, (seen, played))
+
+    # t1) the episode ends while the menu is open: Kodi's own countdown window is used. Starting the next video
+    # before that window had finished closing froze Kodi on a real iPhone (play_media above checks for it).
+    class Countdown(fake.DP):
+        def close(s):
+            Sim.fading = Sim.clock + Sim.fade
+
+    real_dp, xbmcgui.DialogProgress = xbmcgui.DialogProgress, Countdown
+    for label, fade, expected in (("waits for the countdown window to close, then plays", 0.7, [(NEXT, "noresume")]),
+                                  ("...a slow one too", 3.0, [(NEXT, "noresume")]),
+                                  ("...and starts nothing if it never closes", 1e6, [])):
+        Sim.modal, Sim.fade = True, fade
+        played, entry = playback(settings={"nextup_button": False})
+        check("menu open at the end: " + label, played == expected and BOXES == [], (played, len(BOXES)))
+        Sim.modal, Sim.fading = False, 0.0
+    xbmcgui.DialogProgress = real_dp
+
+    # t1b) out with the back arrow during the credits: the person has had enough, so nothing is offered
+    class Arrow:
+        buttons, owed, failed, left = [], 0, False, False
+        def attach(s): return True
+        def poll(s): pass
+        def detach(s): pass
+        def forget(s): pass
+
+    def press(p):
+        arrow.left = True
+        p.stop()
+
+    real_add_buttons = service.add_skip_buttons
+    for pressed in (False, True):
+        arrow = Arrow()
+        service.add_skip_buttons = lambda step: arrow
+        played, entry = playback(total=2000, start=1880, settings={"skip_buttons": True},
+                                 events=[(at(1900), press if pressed else (lambda p: p.stop()))])
+        check("the arrow during the credits: nothing else is offered" if pressed else "Stop there still offers the next one",
+              (played == [] and BOXES == []) if pressed else len(played) == 1, (played, len(BOXES)))
+    service.add_skip_buttons = real_add_buttons
+
+    # t2) Dismiss is final, even if the menu opens right after it, or the episode ends that very moment
+    played, entry = playback(events=[(at(565), lambda p: (box().onClick(3002), setattr(Sim, "osd", True))),
+                                     (at(575), lambda p: setattr(Sim, "osd", False))])
+    check("Dismiss holds even if the menu opens straight after it", len(BOXES) == 1 and not played, (len(BOXES), played))
+    played, entry = playback(events=[(at(590), lambda p: (box().onClick(3002), setattr(p, "file", None), p.onPlayBackEnded()))])
+    check("Dismiss just as the video ends still means no", not played, played)
+
+    # u) the old video is paused while the new one is found: it mustn't be mistaken for the new one
+    t0 = Sim.clock
+    p.start(1500, 0)
+    p.pos, p.started_at, Sim.paused = 2.0, t0 - 5, True
+    Sim.events = [(lambda p: Sim.clock >= t0 + 6, lambda p: (setattr(Sim, "paused", False),
+                   setattr(p, "file", "http://x/third.mp4"), setattr(p, "pos", 0.0), setattr(p, "total", 800.0), p.onAVStarted())),
+                  (lambda p: p.file == "http://x/third.mp4" and p.pos >= 40, lambda p: p.stop())]
+    service.follow(dict(INFO, key="third", title="Third", sent=t0))
+    saved = json.load(open(HIST, encoding="utf-8")).get("third", {})
+    check("a paused video isn't mistaken for the new one", saved.get("total") == 800, saved)
+    t0 = Sim.clock                          # the same, but it carries on for a moment first
+    p.start(1500, 0)
+    p.pos, p.started_at, Sim.paused = 2.0, t0 - 5, True
+    Sim.events = [(lambda p: Sim.clock >= t0 + 3, lambda p: setattr(Sim, "paused", False)),
+                  (lambda p: Sim.clock >= t0 + 6, lambda p: (setattr(p, "file", "http://x/fourth.mp4"), setattr(p, "pos", 0.0),
+                                                             setattr(p, "total", 700.0), p.onAVStarted())),
+                  (lambda p: p.file == "http://x/fourth.mp4" and p.pos >= 40, lambda p: p.stop())]
+    service.follow(dict(INFO, key="fourth", title="Fourth", sent=t0))
+    saved = json.load(open(HIST, encoding="utf-8")).get("fourth", {})
+    check("...nor when it carries on for a moment first", saved.get("total") == 700, saved)
+
+    # s) another video is chosen one second into this one: the helper must wait for the new one
+    t0 = Sim.clock + 1.0
+    p.start(1500, 0)
+    p.pos, Sim.clock = 1.0, t0 + 0.3
+    Sim.events = [(lambda p: Sim.clock >= t0 + 4, lambda p: (setattr(p, "file", "http://x/second.mp4"), setattr(p, "pos", 0.0),
+                                                             setattr(p, "total", 900.0), p.onAVStarted())),
+                  (lambda p: p.file == "http://x/second.mp4" and p.pos >= 40, lambda p: p.stop())]
+    service.follow(dict(INFO, key="second", title="Second", sent=t0))
+    saved = json.load(open(HIST, encoding="utf-8")).get("second", {})
+    check("a video chosen one second into another isn't mistaken for it", saved.get("total") == 900, saved)
+
     # p) the history file is busy for a moment (Windows): the helper tries again instead of crashing
     real_update, calls = service.lghistory.update, {"n": 0}
 
@@ -575,62 +703,11 @@ try:
               played and played[0][0] == NEXT and all(not b.visible for b in BOXES), played)
     finally:
         service.lghistory.update = real_update
-    # s) the -10 / +10 bar
-    import skipbar
-    skipbar.make_player = lambda: service.player
-    def osd(on):
-        return lambda p: setattr(Sim, "osd", on)
-
-    def bar(n=-1):
-        bars = [b for b in BOXES if b.props.get("skip.forward")]
-        return bars[n] if bars else None
-
-    pos_log = {}
-
-    def press(control):
-        return lambda p: (pos_log.setdefault(control, []).append(p.pos), bar().onClick(control),
-                          pos_log[control].append(p.pos))
-
+    # s) Kodi's own player menu is left alone
     played, entry = playback(total=1500, start=100, events=[
-        (at(110), osd(True)),
-        (at(112), press(4002)),            # +10
-        (at(130), press(4001)),            # -10
-        (at(135), osd(False)),
-        (at(150), lambda p: p.stop())])
-    b0 = bar(0)
-    check("player menu opens: the -10 / +10 bar appears", b0 is not None and b0.props.get("skip.back") == "-10"
-          and b0.props.get("skip.forward") == "+10", b0 and b0.props)
-    check("...+10 jumps forward 10 seconds", pos_log.get(4002) and abs(pos_log[4002][1] - pos_log[4002][0] - 10) < 0.01, pos_log)
-    check("...-10 jumps back 10 seconds", pos_log.get(4001) and abs(pos_log[4001][0] - pos_log[4001][1] - 10) < 0.01, pos_log)
-    check("...shows Next episode when there is one", b0 and b0.props.get("skip.hasnext") == "1")
-    check("...the bar goes away after the player menu closes", b0 and not b0.visible)
-    check("...was shown with show(), never doModal", ("WINDOW", "show", "linkgrabber-skip.xml") in fake.out
-          and not any(x[:2] == ("WINDOW", "modal") for x in fake.out))
-
-    played, entry = playback(total=1500, start=100, settings={"skip_seconds": 30}, events=[
-        (at(110), osd(True)), (at(112), press(4002)), (at(120), lambda p: p.stop())])
-    check("skip seconds setting (30) is used", pos_log[4002][-1] - pos_log[4002][-2] == 30 and bar().props.get("skip.forward") == "+30", pos_log)
-
-    played, entry = playback(total=1500, start=1495 - 300, events=[
-        (at(1200), osd(True)), (at(1202), lambda p: bar().onClick(4003))])
-    check("Next episode on the bar plays the next episode", played and played[0][0] == NEXT and entry.get("done") is True, (played, entry))
-
-    played, entry = playback(total=1500, start=100, events=[
-        (at(110), osd(True)), (at(112), lambda p: bar().onClick(4004)), (at(130), lambda p: p.stop())])
-    check("Hide closes the bar and it stays hidden while the menu stays open", len([b for b in BOXES if b.props.get("skip.forward")]) == 1
-          and not bar().visible)
-
-    played, entry = playback(total=1500, start=100, settings={"skip_buttons": False}, events=[
-        (at(110), osd(True)), (at(130), lambda p: p.stop())])
-    check("setting off: no bar", bar() is None)
-
-    p.start(100, 95)
-    skipbar.jump(10)
-    check("+10 near the end stops just before the end (not past it)", p.pos == 98, p.pos)
-    p.pos = 4
-    skipbar.jump(-10)
-    check("-10 near the start goes to 0:00", p.pos == 0, p.pos)
-    p.file = None
+        (at(110), lambda p: setattr(Sim, "osd", True)), (at(130), lambda p: p.stop())])
+    check("opening the player menu during playback opens no Link Grabber window",
+          Sim.osd and not BOXES and not any(x[0] == "WINDOW" for x in fake.out), (BOXES, fake.out))
 finally:
     if saved_history is None:
         if os.path.exists(HIST):

@@ -1,394 +1,169 @@
-"""Writes Link Grabber's two home-screen layouts (Kodi skin XML, 1920x1080 coordinates):
-   linkgrabber-home.xml        TV / computer: remote, keyboard, mouse
-   linkgrabber-home-phone.xml  phones and tablets: big touch buttons along the top, bigger text and
-                               posters, a small "hero" in the top bar
-Both show two rows of posters, Continue watching and Your websites, and both rows always fit on the
-screen. While nothing is half-watched, a "Nothing to continue yet" card stands in for the Continue
-watching row, so the screen keeps its shape. home.py picks the file (setting "Screen layout").
+"""Makes the home screen's four layouts from one design:  python tests/make_home_xml.py
+   linkgrabber-home.xml (TV / computer), linkgrabber-home-phone.xml, linkgrabber-home-tablet.xml,
+   linkgrabber-home-iphone.xml (iPhones with a notch: Kodi squeezes its screens into the space beside it)
 
-Run:  python make_home_xml.py            writes both files into the add-on's skins/Default/1080i folder
-      python make_home_xml.py OUT_DIR    writes both files into OUT_DIR instead
-      python make_home_xml.py FILE.xml   (old way) writes the TV file there, the phone file next to it
+Kodi stretches an add-on's 1920x1080 screen to fill whatever screen it's on, which makes everything on a
+phone 22% too wide (all but the letters: Kodi corrects those itself). So each layout is designed at its
+screen's real shape (2340, 2130, 1920 or 1440 wide) and its sideways sizes are squeezed to fit 1920 as they're
+written; Kodi's stretch then puts them back exactly right.
 
-The control ids are the same in both files - home.py relies on them:
-  106 Back (closes the home screen)   101 Search   102 Open a website   104 List view   105 Settings
-  100 TV button bar (grouplist)   200 rows of posters (grouplist)   301 Continue watching
-  302 Your websites (rows 301/302 sit inside groups 401/402)   400 the "Nothing to continue yet" card
-  250 scrollbar for the rows (only shows up if the rows ever don't fit)
-Fonts used are all defined in Kodi 21 Estuary's Font.xml (both its font sets)."""
+Control ids (home.py uses them): 106 Back  101 Search  104 List  105 Settings  110 the main button
+102 Open a website  301 Continue watching  302 Your websites"""
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "plugin.video.linkgrabber", "resources", "skins", "Default", "1080i")
-TV_FILE = "linkgrabber-home.xml"
-PHONE_FILE = "linkgrabber-home-phone.xml"
-
-ROWS = [(301, "Continue watching"), (302, "Your websites")]
-EMPTY_ID = 400                    # the card shown instead of an empty Continue watching row
-ACCENT = "FF5AD8FF"
-DARK = "FF0B0F19"
-LIGHT = "FFE6EDF5"
-SCROLL_BORDER = 'border="0,12,0,12"'
+LAYOUTS = {"linkgrabber-home.xml": 1920, "linkgrabber-home-phone.xml": 2340, "linkgrabber-home-tablet.xml": 1440,
+           "linkgrabber-home-iphone.xml": 2130}
+BACK, INK, SOFT, RED = "FF0C0C10", "FFFFFFFF", "FFB9B9C3", "FFF5333F"
+CARD_W, CARD_H, SITE_W, SITE_H, GAP = 420, 236, 380, 168, 24
+HERO = "!String.IsEmpty(Window.Property(hero.resume))"
 
 
-# ---------- one poster in a row ----------
-def tile(focused, s=1.0, font="font13"):
-    """A poster. s scales it (1.0 = TV size). Without a picture, the title is written on the card."""
-    def r(v):
-        return int(round(v * s))
-    frame = """
-              <control type="image">
-                <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-                <texture colordiffuse="%s">lg_white.png</texture>
-              </control>""" % (r(6), r(6), r(196), r(290), ACCENT) if focused else ""
-    zoom = """
-              <animation effect="zoom" start="100" end="106" center="%d,%d" time="160" tween="sine" easing="out">Focus</animation>""" % (
-        r(104), r(151)) if focused else ""
-    return """
-            <control type="group">%s
-              <control type="image">
-                <left>0</left><top>%d</top><width>%d</width><height>%d</height>
-                <texture>lg_shadow.png</texture>
-              </control>%s
-              <control type="image">
-                <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-                <texture colordiffuse="FF1B2436">lg_white.png</texture>
-              </control>
-              <control type="label">
-                <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-                <font>%s</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-                <wrapmultiline>true</wrapmultiline><label>$INFO[ListItem.Label]</label>
-                <visible>String.IsEmpty(ListItem.Art(thumb))</visible>
-              </control>
-              <control type="image">
-                <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-                <aspectratio>scale</aspectratio><fadetime>200</fadetime>
-                <texture background="true">$INFO[ListItem.Art(thumb)]</texture>
-              </control>
-              <control type="image">
-                <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-                <texture colordiffuse="FFFF9F43">lg_white.png</texture>
-                <visible>!String.IsEmpty(ListItem.Property(progress))</visible>
-              </control>
-            </control>""" % (zoom, r(4), r(208), r(300), frame,
-                             r(10), r(10), r(188), r(282),
-                             r(20), r(20), r(168), r(262), font,
-                             r(10), r(10), r(188), r(282),
-                             r(10), r(282), r(188), r(10))
+squeeze = 1.0                     # set for each layout by home_xml()
 
 
-def empty_row_xml(g):
-    """Stands in for the Continue watching row while it's empty: the row's title and a quiet card saying
-    what will appear there. Same height as a row, so nothing moves when the real row arrives. It can't
-    be highlighted, so the remote and taps go straight past it."""
-    s = g["scale"]
-
-    def r(v):
-        return int(round(v * s))
-    left, top = g["list_x"] + r(10), g["title_h"] + r(10)
-    width, height = 4 * r(214) - r(26), r(282)           # as wide as four posters, as tall as one
-    head_h, sub_h, gap = g["empty_head_h"], g["empty_sub_h"], r(6)
-    text_top = top + (height - head_h - gap - sub_h) // 2
-    return """
-      <control type="group" id="%d">
-        <height>%d</height><width>%d</width>
-        <visible>!Integer.IsGreater(Container(301).NumItems,0)</visible>
-        <control type="label">
-          <left>%d</left><top>0</top><width>1200</width><height>%d</height>
-          <font>%s</font><textcolor>FFF2F5FA</textcolor><aligny>center</aligny><label>[B]%s[/B]</label>
-        </control>
-        <control type="image">
-          <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-          <texture border="20" colordiffuse="14FFFFFF">lg_round.png</texture>
-        </control>
-        <control type="label">
-          <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-          <font>%s</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-          <label>[B]Nothing to continue yet[/B]</label>
-        </control>
-        <control type="label">
-          <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-          <font>%s</font><textcolor>FF9AA6B8</textcolor><align>center</align><aligny>center</aligny>
-          <label>Start a video and it will wait for you here.</label>
-        </control>
-      </control>""" % (EMPTY_ID, g["title_h"] + g["list_h"], g["rows_w"],
-                       g["title_x"], g["title_h"], g["title_font"], ROWS[0][1],
-                       left, top, width, height,
-                       left, text_top, width, head_h, g["empty_head_font"],
-                       left, text_top + head_h + gap, width, sub_h, g["empty_sub_font"])
+def x(value):
+    return int(round(value * squeeze))
 
 
-def rows_xml(g):
-    """All the rows of posters (the empty-row card first). g = the layout's sizes."""
-    s = g["scale"]
-    item_w, item_h = int(round(214 * s)), int(round(310 * s))
-    if g["list"] == "fixedlist":
-        # Kodi only lets a tap/click pick a poster within <movement> of the focus position; further right,
-        # a tap opens the highlighted poster instead. So movement = the last fully visible poster: taps work
-        # on all but the right edge, and at the end of a row the highlight never sits on a cut-off poster.
-        how = "<focusposition>0</focusposition><movement>%d</movement>" % g["movement"]
+def box(left, top, width, height):
+    return "<left>%d</left><top>%d</top><width>%d</width><height>%d</height>" % (x(left), top, x(width), height)
+
+
+def image(where, texture, extra=""):
+    return '\n<control type="image">%s%s%s</control>' % (box(*where), texture, extra)
+
+
+def label(where, font, colour, text, extra=""):
+    return ('\n<control type="label">%s<font>%s</font><textcolor>%s</textcolor><aligny>center</aligny>'
+            '<label>%s</label>%s</control>' % (box(*where), font, colour, text, extra))
+
+
+def nav(**to):
+    return "".join("<%s>%d</%s>" % (k, v, k) for k, v in to.items() if v)
+
+
+def round_button(bid, icon, left, **to):
+    """A round icon, 128 to touch and 100 to look at. It turns white when highlighted."""
+    out = ('\n<control type="button" id="%d">%s<label></label><texturefocus>lg_blank.png</texturefocus>'
+           '<texturenofocus>lg_blank.png</texturenofocus>%s</control>' % (bid, box(left - 4, 18, 128, 132), nav(**to)))
+    on, off = "<visible>Control.HasFocus(%d)</visible>" % bid, "<visible>!Control.HasFocus(%d)</visible>" % bid
+    circle = (left + 10, 34, 100, 100)
+    out += image(circle, '<texture colordiffuse="33FFFFFF">lg_circle.png</texture>', off)
+    out += image(circle, '<texture colordiffuse="FFFFFFFF">lg_circle.png</texture>', on)
+    glyph = (left + 36, 60, 48, 48)
+    out += image(glyph, '<texture colordiffuse="%s">%s</texture>' % (INK, icon), off)
+    out += image(glyph, '<texture colordiffuse="%s">%s</texture>' % (BACK, icon), on)
+    return out
+
+
+def big_button(bid, text, icon, left, width, main, visible="", **to):
+    fill, ink = ("E6FFFFFF", BACK) if main else ("40FFFFFF", INK)
+    shape = "lg_button_%d.png" % width
+    parts = ('\n<control type="button" id="%d">%s<label></label><texturefocus colordiffuse="FFFFFFFF">%s</texturefocus>'
+             '<texturenofocus colordiffuse="%s">%s</texturenofocus>%s</control>' % (
+                 bid, box(0, 0, width, 128), shape, fill, shape, nav(**to)))
+    on, off = "<visible>Control.HasFocus(%d)</visible>" % bid, "<visible>!Control.HasFocus(%d)</visible>" % bid
+    for colour, when in ((BACK, ""),) if main else ((BACK, on), (ink, off)):
+        parts += image((34, 40, 48, 48), '<texture colordiffuse="%s">%s</texture>' % (colour, icon), when)
+        parts += label((100, 0, width - 116, 128), "font37", colour, text, when)
+    return '\n<control type="group">%s%s%s\n</control>' % (
+        box(left, 296, width, 128), "<visible>%s</visible>" % visible if visible else "", parts)
+
+
+def card(cid, w, h, mask, ring, focused):
+    """One picture card. The highlight only shows on the row being used."""
+    has_picture = "<visible>!String.IsEmpty(ListItem.Art(thumb))</visible>"
+    out = image((4, 4, w, h), '<texture colordiffuse="FF25252E">%s</texture>' % mask)
+    out += image((4, 4, w, h), '<aspectratio>scale</aspectratio><fadetime>200</fadetime>'
+                 '<texture background="true">$INFO[ListItem.Art(thumb)]</texture>')
+    if cid == 301:
+        out += image((4, 4, w, h), '<texture colordiffuse="F0000000">lg_shade_bottom.png</texture>')
+        out += label((28, h - 82, w - 48, 44), "font14", INK, "$INFO[ListItem.Label]")
+        out += ('\n<control type="progress">%s<info>ListItem.PercentPlayed</info>'
+                '<texturebg colordiffuse="59FFFFFF">lg_white.png</texturebg><lefttexture></lefttexture>'
+                '<midtexture colordiffuse="%s">lg_white.png</midtexture><righttexture></righttexture>'
+                '<overlaytexture></overlaytexture></control>' % (box(28, h - 28, w - 48, 8), RED))
     else:
-        how = ""
-    out = empty_row_xml(g)
-    for cid, title in ROWS:
-        out += """
-      <control type="group" id="%d">
-        <height>%d</height><width>%d</width>
-        <visible>Integer.IsGreater(Container(%d).NumItems,0)</visible>
-        <control type="label">
-          <left>%d</left><top>0</top><width>1200</width><height>%d</height>
-          <font>%s</font><textcolor>FFF2F5FA</textcolor><aligny>center</aligny><label>[B]%s[/B]</label>
-        </control>
-        <control type="%s" id="%d">
-          <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-          <orientation>horizontal</orientation>%s
-          <scrolltime tween="cubic" easing="out">260</scrolltime>
-          <itemlayout width="%d" height="%d">%s
-          </itemlayout>
-          <focusedlayout width="%d" height="%d">%s
-          </focusedlayout>
-        </control>
-      </control>""" % (cid + 100, g["title_h"] + g["list_h"], g["rows_w"], cid,
-                       g["title_x"], g["title_h"], g["title_font"], title,
-                       g["list"], cid, g["list_x"], g["title_h"], g["list_w"], g["list_h"], how,
-                       item_w, item_h, tile(False, s, g["tile_font"]),
-                       item_w, item_h, tile(True, s, g["tile_font"]))
+        plus = "<visible>String.IsEqual(ListItem.Property(action),type)</visible>"
+        site = "<visible>!String.IsEqual(ListItem.Property(action),type)</visible>"
+        out += image((4, 4, w, h), '<texture colordiffuse="A6000000">lg_white.png</texture>', has_picture)
+        out += image((28, h // 2 - 20, 48, 48), '<texture colordiffuse="%s">lg_plus.png</texture>' % INK, plus)
+        out += label((92, 4, w - 104, h), "font14", INK, "$INFO[ListItem.Label]", plus)
+        out += label((24, 4, w - 40, h), "font14", INK, "$INFO[ListItem.Label]", "<align>center</align>" + site)
+    # rounds the picture's corners off, by painting them in the background's colour
+    out += image((4, 4, w, h), '<texture colordiffuse="%s">%s</texture>' % (BACK, mask.replace("mask", "corners")))
+    if focused:
+        out += image((0, 0, w + 8, h + 8), "<texture>%s</texture>" % ring,
+                     "<visible>Control.HasFocus(%d)</visible>" % cid)
     return out
 
 
-def scrollbar(left, top, width, height):
-    """Drag (or tap) it to move up and down the rows. Wide to touch, slim to look at."""
-    return """
-    <control type="scrollbar" id="250">
-      <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-      <texturesliderbackground %s colordiffuse="1FFFFFFF">lg_scroll.png</texturesliderbackground>
-      <texturesliderbar %s colordiffuse="66FFFFFF">lg_scroll.png</texturesliderbar>
-      <texturesliderbarfocus %s colordiffuse="%s">lg_scroll.png</texturesliderbarfocus>
-      <orientation>vertical</orientation><showonepage>false</showonepage>
-      <onleft>200</onleft>
-    </control>""" % (left, top, width, height, SCROLL_BORDER, SCROLL_BORDER, SCROLL_BORDER, ACCENT)
+def row(cid, title, top, width, margin, w, h, up, down, extra=""):
+    item = x(w + GAP)
+    mask, ring = ("lg_mask_card.png", "lg_ring_card.png") if cid == 301 else ("lg_mask_site.png", "lg_ring_site.png")
+    return ('%s\n<control type="list" id="%d">%s<orientation>horizontal</orientation>'
+            '<scrolltime tween="cubic" easing="out">260</scrolltime>%s%s'
+            '\n<itemlayout width="%d" height="%d">%s\n</itemlayout>'
+            '\n<focusedlayout width="%d" height="%d">%s\n</focusedlayout>\n</control>' % (
+                label((margin, top, 900, 52), "font37", INK, "[B]%s[/B]" % title, extra),
+                cid, box(margin - 4, top + 60, width - margin + 4, h + 8), nav(onup=up, ondown=down), extra,
+                item, h + 8, card(cid, w, h, mask, ring, False), item, h + 8, card(cid, w, h, mask, ring, True)))
 
 
-def icon_pair(bid, icon, left, top, size):
-    """The button's icon: light normally, dark when the button is highlighted (its background is then bright)."""
-    out = ""
-    for colour, cond in ((LIGHT, "!Control.HasFocus(%d)" % bid), (DARK, "Control.HasFocus(%d)" % bid)):
-        out += """
-    <control type="image">
-      <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-      <texture colordiffuse="%s">%s</texture>
-      <visible>%s</visible>
-    </control>""" % (left, top, size, size, colour, icon, cond)
-    return out
-
-
-def background():
-    return """
-    <control type="image">
-      <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture colordiffuse="%s">lg_white.png</texture>
-    </control>""" % DARK
-
-
-# ---------- TV / computer ----------
-TV = dict(scale=1.0, list="fixedlist", movement=7, rows_w=1920, title_x=80, title_h=50, title_font="font27",
-          list_x=66, list_w=1820, list_h=320, tile_font="font13",
-          empty_head_font="font13", empty_head_h=44, empty_sub_font="font12", empty_sub_h=38)
-TV_ROWS_TOP = 330                 # two rows (370 each + an 8 gap) fill the rest of the screen exactly
-
-
-def tv_xml():
-    buttons = ""
-    for bid, text in ((101, "Search"), (102, "Open a website"), (104, "List view"), (105, "Settings")):
-        buttons += """
-        <control type="button" id="%d">
-          <width min="60" max="420">auto</width><height>56</height>
-          <font>font13</font><textoffsetx>28</textoffsetx><align>center</align><aligny>center</aligny>
-          <textcolor>FFC9D4E3</textcolor><focusedcolor>%s</focusedcolor>
-          <texturefocus colordiffuse="%s">lg_pill.png</texturefocus>
-          <texturenofocus colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
-          <label>%s</label>
-        </control>""" % (bid, DARK, ACCENT, text)
-
-    return """<?xml version="1.0" encoding="UTF-8"?>
-<!-- Made by tests/make_home_xml.py - edit that and run it again rather than editing this file. -->
-<window>
-  <defaultcontrol always="true">200</defaultcontrol>
-  <controls>%s
-
-    <!-- big picture of the highlighted title (it fades out behind the first row) -->
-    <control type="group">
-      <animation effect="fade" start="0" end="100" time="300">WindowOpen</animation>
-      <control type="image">
-        <left>700</left><top>0</top><width>1220</width><height>600</height>
-        <aspectratio>scale</aspectratio><fadetime>350</fadetime>
-        <texture background="true">$INFO[Window.Property(hero.fanart)]</texture>
-      </control>
-      <control type="image">
-        <left>700</left><top>0</top><width>900</width><height>600</height>
-        <texture>lg_fade_left.png</texture>
-      </control>
-      <control type="image">
-        <left>700</left><top>240</top><width>1220</width><height>360</height>
-        <texture>lg_fade_bottom.png</texture>
-      </control>
-    </control>
-
-    <!-- top bar: Back on the left, then the name, then the buttons on the right -->
-    <control type="button" id="106">
-      <left>60</left><top>38</top><width>168</width><height>60</height>
-      <font>font13</font><textoffsetx>70</textoffsetx><align>left</align><aligny>center</aligny>
-      <textcolor>%s</textcolor><focusedcolor>%s</focusedcolor>
-      <texturefocus border="20" colordiffuse="%s">lg_round.png</texturefocus>
-      <texturenofocus border="20" colordiffuse="26FFFFFF">lg_round.png</texturenofocus>
-      <label>[B]Back[/B]</label>
-      <onright>100</onright><ondown>200</ondown>
-    </control>%s
-    <control type="image">
-      <left>256</left><top>40</top><width>56</width><height>56</height>
-      <texture>lg_logo.png</texture>
-    </control>
-    <control type="label">
-      <left>326</left><top>40</top><width>330</width><height>56</height><aligny>center</aligny>
-      <font>font30_title</font><textcolor>%s</textcolor><label>[B]LINK GRABBER[/B]</label>
-    </control>
-    <control type="grouplist" id="100">
-      <left>660</left><top>40</top><width>1200</width><height>56</height>
-      <orientation>horizontal</orientation><itemgap>16</itemgap><align>right</align>
-      <onleft>106</onleft><ondown>200</ondown>%s
-    </control>
-
-    <!-- what's highlighted: its name, a line about it (e.g. where you stopped), and its web address -->
-    <control type="label">
-      <left>80</left><top>132</top><width>1100</width><height>76</height>
-      <font>font52_title</font><textcolor>FFFFFFFF</textcolor><scroll>false</scroll>
-      <label>$INFO[Window.Property(hero.title)]</label>
-    </control>
-    <control type="label">
-      <left>82</left><top>210</top><width>1100</width><height>40</height>
-      <font>font13</font><textcolor>%s</textcolor>
-      <label>$INFO[Window.Property(hero.info)]</label>
-    </control>
-    <control type="label">
-      <left>82</left><top>254</top><width>1100</width><height>40</height>
-      <font>font13</font><textcolor>FFB8C3D3</textcolor>
-      <label>$INFO[Window.Property(hero.plot)]</label>
-    </control>
-
-    <!-- rows of posters -->
-    <control type="grouplist" id="200">
-      <left>0</left><top>%d</top><width>1920</width><height>%d</height>
-      <orientation>vertical</orientation><itemgap>8</itemgap><scrolltime tween="cubic" easing="out">300</scrolltime>
-      <pagecontrol>250</pagecontrol>
-      <onup>100</onup>%s
-    </control>%s
-  </controls>
-</window>
-""" % (background(), LIGHT, DARK, ACCENT, icon_pair(106, "lg_icon_back.png", 82, 50, 36),
-       ACCENT, buttons, ACCENT, TV_ROWS_TOP, 1080 - TV_ROWS_TOP, rows_xml(TV),
-       scrollbar(1890, TV_ROWS_TOP + 10, 26, 1070 - TV_ROWS_TOP - 10))
-
-
-# ---------- phones and tablets ----------
-# Everything a finger needs to hit is at least 120 tall (about 8 mm on a 6.5-inch phone).
-# Both rows of bigger posters fit under the top bar; the scrollbar on the right (72 wide) is only
-# there in case they ever don't.
-PHONE = dict(scale=1.2, list="list", rows_w=1836, title_x=40, title_h=60, title_font="font37",
-             list_x=26, list_w=1810, list_h=392, tile_font="font14",
-             empty_head_font="font14", empty_head_h=48, empty_sub_font="font13", empty_sub_h=44)
-PHONE_BUTTONS = [(101, "Search", "lg_icon_search.png"), (102, "Website", "lg_icon_web.png"),
-                 (104, "List", "lg_icon_list.png"), (105, "Settings", "lg_icon_settings.png")]
-BAR_TOP, BAR_H, BTN_W, BTN_GAP, BACK_W = 15, 120, 168, 10, 196
-
-
-def phone_button(bid, text, icon, left, width, onleft, onright):
-    """A big button: icon on top, word underneath."""
-    nav = "".join("<%s>%d</%s>" % (k, v, k) for k, v in (("onleft", onleft), ("onright", onright)) if v)
-    return """
-    <control type="button" id="%d">
-      <left>%d</left><top>%d</top><width>%d</width><height>%d</height>
-      <font>font14</font><align>center</align><aligny>top</aligny><textoffsety>72</textoffsety>
-      <textcolor>%s</textcolor><focusedcolor>%s</focusedcolor>
-      <texturefocus border="20" colordiffuse="%s">lg_round.png</texturefocus>
-      <texturenofocus border="20" colordiffuse="2EFFFFFF">lg_round.png</texturenofocus>
-      <label>%s</label>
-      %s<ondown>200</ondown>
-    </control>%s""" % (bid, left, BAR_TOP, width, BAR_H, LIGHT, DARK, ACCENT, text, nav,
-                       icon_pair(bid, icon, left + (width - 54) // 2, BAR_TOP + 12, 54))
-
-
-def phone_xml():
-    first_btn = 1920 - 20 - len(PHONE_BUTTONS) * BTN_W - (len(PHONE_BUTTONS) - 1) * BTN_GAP
-    buttons = phone_button(106, "[B]Back[/B]", "lg_icon_back.png", 20, BACK_W, 0, PHONE_BUTTONS[0][0])
-    for i, (bid, text, icon) in enumerate(PHONE_BUTTONS):
-        left = first_btn + i * (BTN_W + BTN_GAP)
-        prev_id = PHONE_BUTTONS[i - 1][0] if i else 106
-        next_id = PHONE_BUTTONS[i + 1][0] if i + 1 < len(PHONE_BUTTONS) else 0
-        buttons += phone_button(bid, text, icon, left, BTN_W, prev_id, next_id)
-    text_left, text_w = 20 + BACK_W + 28, first_btn - 20 - (20 + BACK_W + 28)
-    return """<?xml version="1.0" encoding="UTF-8"?>
-<!-- Made by tests/make_home_xml.py - edit that and run it again rather than editing this file. -->
-<window>
-  <defaultcontrol always="true">200</defaultcontrol>
-  <controls>%s
-    <!-- the highlighted title's picture, faint, behind everything -->
-    <control type="image">
-      <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <aspectratio>scale</aspectratio><fadetime>350</fadetime>
-      <texture background="true" colordiffuse="38FFFFFF">$INFO[Window.Property(hero.fanart)]</texture>
-      <animation effect="fade" start="0" end="100" time="300">WindowOpen</animation>
-    </control>
-
-    <!-- top bar: Back on the left, what's highlighted in the middle (name, a line about it, its web
-         address), big buttons on the right -->
-    <control type="image">
-      <left>0</left><top>0</top><width>1920</width><height>150</height>
-      <texture colordiffuse="D90B0F19">lg_white.png</texture>
-    </control>%s
-    <control type="label">
-      <left>%d</left><top>10</top><width>%d</width><height>56</height>
-      <font>font40_title</font><textcolor>FFFFFFFF</textcolor><scroll>false</scroll><aligny>center</aligny>
-      <label>$INFO[Window.Property(hero.title)]</label>
-    </control>
-    <control type="label">
-      <left>%d</left><top>66</top><width>%d</width><height>40</height>
-      <font>font14</font><textcolor>%s</textcolor><aligny>center</aligny>
-      <label>$INFO[Window.Property(hero.info)]</label>
-    </control>
-    <control type="label">
-      <left>%d</left><top>106</top><width>%d</width><height>38</height>
-      <font>font13</font><textcolor>FF9AA6B8</textcolor><aligny>center</aligny>
-      <label>$INFO[Window.Property(hero.plot)]</label>
-    </control>
-
-    <!-- rows of posters: swipe sideways along a row, swipe up/down (or drag the bar on the right) for more rows -->
-    <control type="grouplist" id="200">
-      <left>0</left><top>160</top><width>1836</width><height>920</height>
-      <orientation>vertical</orientation><itemgap>10</itemgap><scrolltime tween="cubic" easing="out">300</scrolltime>
-      <pagecontrol>250</pagecontrol>
-      <onup>101</onup>%s
-    </control>%s
-  </controls>
-</window>
-""" % (background(), buttons, text_left, text_w, text_left, text_w, ACCENT, text_left, text_w,
-       rows_xml(PHONE), scrollbar(1842, 170, 72, 900))
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    print("written", os.path.basename(path), len(text))
+def home_xml(width):
+    global squeeze
+    squeeze = 1920.0 / width
+    margin = 120 if width > 2200 else 70            # clear of a phone's camera (Kodi does that itself on iPhones)
+    right = width - margin
+    text_w = min(1100, width - 2 * margin)
+    empty = "!Integer.IsGreater(Container(301).NumItems,0)"
+    some = "<visible>Integer.IsGreater(Container(301).NumItems,0)</visible>"
+    picture = "$INFO[Window.Property(hero.fanart)]"
+    pic_left = width * 38 // 100
+    body = image((0, 0, width, 1080), '<texture colordiffuse="%s">lg_white.png</texture>' % BACK)
+    body += image((pic_left, 0, width - pic_left, 500), '<aspectratio aligny="top">scale</aspectratio>'
+                  '<fadetime>350</fadetime><texture background="true" colordiffuse="B3FFFFFF">%s</texture>' % picture)
+    body += image((pic_left - 2, 0, (width - pic_left) * 7 // 10, 502),
+                  '<texture colordiffuse="%s">lg_shade_left.png</texture>' % BACK)
+    body += image((pic_left - 2, 200, width - pic_left + 2, 302),
+                  '<texture colordiffuse="%s">lg_shade_bottom.png</texture>' % BACK)
+    body += round_button(106, "lg_icon_back.png", margin - 10, onright=101, ondown=110)
+    body += round_button(101, "lg_icon_search.png", right - 370, onleft=106, onright=104, ondown=110)
+    body += round_button(104, "lg_icon_list.png", right - 240, onleft=101, onright=105, ondown=110)
+    body += round_button(105, "lg_icon_settings.png", right - 110, onleft=104, ondown=110)
+    body += label((margin, 164, text_w, 76), "font52_title", INK, "$INFO[Window.Property(hero.title)]")
+    body += label((margin, 240, text_w, 44), "font14", SOFT, "$INFO[Window.Property(hero.info)]")
+    body += big_button(110, "$INFO[Window.Property(hero.button)]", "lg_play.png", margin, 300, True, HERO,
+                       onright=102).replace("<onright>102</onright>", """<onright>102</onright>
+<onup condition="HERO">101</onup><onup condition="!HERO">102</onup>
+<ondown condition="HERO">301</ondown><ondown condition="!HERO">102</ondown>""".replace("HERO", "[" + HERO + "]"))
+    # with nothing to resume, opening a website is the main thing to do and takes the first place
+    body += ('\n<control type="group"><left>0</left><top>0</top>'
+             '<animation effect="slide" end="%d,0" time="0" condition="!%s">Conditional</animation>'
+             '%s\n</control>' % (x(-324), "[" + HERO + "]",
+                                 big_button(102, "Open a website", "lg_plus.png", margin + 324, 420, False, "",
+                                            onup=101, onleft=110, ondown=301)))
+    body += row(301, "Continue watching", 446, width, margin, CARD_W, CARD_H, 110, 302, some)
+    body += label((margin, 446, 900, 52), "font37", INK, "[B]Continue watching[/B]", "<visible>%s</visible>" % empty)
+    body += image((margin, 510, 2 * CARD_W + GAP, CARD_H),
+                  '<texture colordiffuse="FF17171D">lg_button_864.png</texture>', "<visible>%s</visible>" % empty)
+    body += label((margin, 510, 2 * CARD_W + GAP, CARD_H), "font14", SOFT, "Videos you start will wait for you here",
+                  "<align>center</align><visible>%s</visible>" % empty)
+    body += row(302, "Your websites", 776, width, margin, SITE_W, SITE_H, 301, 0)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!-- Made by tests/make_home_xml.py - edit that and run it again rather than editing this file. -->\n'
+            '<window>\n<defaultcontrol always="true">110</defaultcontrol>\n<controls>\n<control type="group">'
+            '<left>0</left><top>0</top><width>1920</width><height>1080</height>%s\n</control>\n</controls>\n</window>\n'
+            % body)
 
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else OUT_DIR
-    if target.lower().endswith(".xml"):
-        tv_path = target
-        phone_path = target[:-4] + "-phone.xml"
-    else:
-        os.makedirs(target, exist_ok=True)
-        tv_path, phone_path = os.path.join(target, TV_FILE), os.path.join(target, PHONE_FILE)
-    write(tv_path, tv_xml())
-    write(phone_path, phone_xml())
+    os.makedirs(target, exist_ok=True)
+    for name, width in LAYOUTS.items():
+        with open(os.path.join(target, name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(home_xml(width))
+        print("written", name)

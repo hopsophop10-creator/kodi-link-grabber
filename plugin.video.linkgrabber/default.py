@@ -1,5 +1,4 @@
 # Link Grabber - a Kodi add-on that finds and plays the videos on any web page you give it.
-import gzip
 import http.client
 import http.cookiejar
 import os
@@ -7,6 +6,7 @@ import re
 import ssl
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +20,7 @@ import xbmcplugin
 
 import lghistory
 import lgcache
+import lgscreen
 import himovies
 import lgsubtitles
 
@@ -52,8 +53,10 @@ SKIP_EXT = ("jpg", "jpeg", "png", "gif", "webp", "svg", "ico", "css", "js", "pdf
 
 # Video/audio addresses written anywhere in the page, including inside scripts.
 RAW_MEDIA_RE = re.compile(
-    r"""(?:https?:)?//[^\s"'<>\\]+?\.(?:%s)(?:\?[^\s"'<>\\]*)?(?=[\s"'<>\\]|$)""" % "|".join(MEDIA_EXT),
+    r"""(?:https?:)?//[^\s"'<>\\]{1,2000}?\.(?:%s)(?:\?[^\s"'<>\\]*)?(?=[\s"'<>\\]|$)""" % "|".join(MEDIA_EXT),
     re.IGNORECASE)
+# Pictures written into the page itself: megabytes of random letters that the searches above crawl through.
+INLINE_DATA_RE = re.compile(r"""data:[^,\s"'<>]{1,200};base64,[A-Za-z0-9+/=]+""", re.IGNORECASE)
 # Player settings like  file: "/video/abc.m3u8"  or  "src":"..."
 PLAYER_FIELD_RE = re.compile(
     r"""["']?(?:file|src|source|url|hls|video_url|videoUrl|stream)["']?\s*[:=]\s*["']([^"']+\.(?:%s)[^"']*)["']"""
@@ -344,11 +347,27 @@ def episode_name(label, se):
 
 
 # ---------- reading web pages ----------
+MAX_PAGE_BYTES = 6 * 1024 * 1024     # far more than any real page; stops a phone running out of memory
+MAX_PAGE_SECONDS = 30                # a page that trickles in for longer than this is given up on
+NOT_PAGES = ("video/", "audio/", "image/", "font/", "application/octet-stream", "application/zip",
+             "application/pdf", "application/x-rar", "application/x-7z", "application/vnd.android",
+             "application/x-msdownload", "application/x-bittorrent")
 TIMEOUT = 12                 # seconds to wait for a website before saying it isn't answering
 _cookies = None
 _opener = None
 _cookies_written = None      # what cookies.txt last held, so it's only rewritten when a website changes it
 _cookie_lock = threading.Lock()
+_stop_reading = threading.Event()    # set when a search is cancelled
+
+
+class SmallRedirects(urllib.request.HTTPRedirectHandler):
+    """Python reads all of a redirect's own page before moving on, however big it is. Nobody needs it."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.read = lambda *a: b""
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 def opener():
@@ -363,7 +382,7 @@ def opener():
             except Exception:
                 pass
             _cookies_written = cookie_state()
-            _opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cookies))
+            _opener = urllib.request.build_opener(SmallRedirects, urllib.request.HTTPCookieProcessor(_cookies))
         return _opener
 
 
@@ -407,6 +426,60 @@ def dropped(err):
                                ssl.SSLEOFError, EOFError))
 
 
+def read_page(resp):
+    """The page's bytes, unpacked - never more than MAX_PAGE_BYTES. A link in a page can turn out to be a
+    whole film or a zip; reading one of those into memory makes a phone close Kodi."""
+    kind = (resp.headers.get("Content-Type") or "").strip().lower()
+    if kind.startswith(NOT_PAGES):
+        raise ValueError("This link is a file (%s), not a web page." % kind.split(";")[0])
+    deadline = time.monotonic() + MAX_PAGE_SECONDS
+    body, size = bytearray(), 0
+    while size < MAX_PAGE_BYTES:
+        if _stop_reading.is_set():
+            raise InterruptedError("search cancelled")
+        chunk = resp.read1(min(65536, MAX_PAGE_BYTES - size))    # whatever has arrived, so the clock is checked
+        if not chunk:
+            break
+        body += chunk
+        size += len(chunk)
+        if time.monotonic() > deadline:
+            raise TimeoutError("timed out")
+    body = bytes(body)
+    promised = resp.headers.get("Content-Length") or ""
+    if promised.isdigit() and size < min(int(promised), MAX_PAGE_BYTES):
+        raise http.client.IncompleteRead(body, int(promised) - size)     # cut off: download() tries again
+    return unpack(body, (resp.headers.get("Content-Encoding") or "").lower())
+
+
+def unpack(body, encoding):
+    """Undoes gzip/deflate, stopping at MAX_PAGE_BYTES. A packed page that was cut off counts as a dropped
+    connection, so download() tries again instead of showing half a page."""
+    if encoding not in ("gzip", "deflate") or not body:
+        return body
+    whole = len(body) < MAX_PAGE_BYTES          # otherwise it's us who cut it short
+    wbits = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
+    out, size = [], 0
+    while body and size < MAX_PAGE_BYTES:       # gzip may come as several packed pieces, one after the other
+        unpacker = zlib.decompressobj(wbits)
+        try:
+            piece = unpacker.decompress(body, MAX_PAGE_BYTES - size)
+        except zlib.error:
+            if out and not body.startswith(b"\x1f\x8b"):
+                break                           # stray bytes after the last piece
+            if encoding == "gzip" or wbits < 0:
+                raise
+            wbits = -zlib.MAX_WBITS             # some websites send deflate without its header
+            continue
+        out.append(piece)
+        size += len(piece)
+        if not unpacker.eof:
+            if whole and size < MAX_PAGE_BYTES:
+                raise http.client.IncompleteRead(b"")
+            break
+        body = unpacker.unused_data.lstrip(b"\0") if encoding == "gzip" else b""     # (zeros are padding)
+    return b"".join(out)
+
+
 def download(url, referer=""):
     """Reads a page from the internet. Returns (text, final address after any redirects)."""
     xbmc.log("[Link Grabber] opening %s" % url, xbmc.LOGINFO)
@@ -422,17 +495,11 @@ def download(url, referer=""):
         "Sec-Fetch-Mode": "navigate",
     }
     for attempt in (1, 2):
+        if _stop_reading.is_set():
+            raise InterruptedError("search cancelled")
         try:
             with opener().open(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as resp:
-                body = resp.read()
-                encoding = (resp.headers.get("Content-Encoding") or "").lower()
-                if encoding == "gzip":
-                    body = gzip.decompress(body)
-                elif encoding == "deflate":
-                    try:
-                        body = zlib.decompress(body)
-                    except zlib.error:
-                        body = zlib.decompress(body, -zlib.MAX_WBITS)
+                body = read_page(resp)
                 charset = resp.headers.get_content_charset()
                 if not charset:
                     m = re.search(rb"""<meta[^>]+charset=["']?([\w-]+)""", body[:3000], re.IGNORECASE)
@@ -466,7 +533,13 @@ def fetch(url, referer="", max_age=None):
     return text, final
 
 
-LINKS_FORMAT = 1             # change this when get_links' answer changes shape, so old saved ones are ignored
+LINKS_FORMAT = 4           # keep distinct HiMovies streams, full catalogue labels and the catalogue's order
+
+
+def script_text(html_text):
+    """The page's text made ready for finding video addresses inside its scripts."""
+    clean = html_text.replace("\\/", "/").replace("\\u002F", "/").replace("&amp;", "&")
+    return INLINE_DATA_RE.sub("", clean)
 
 
 def links_key(page_url):
@@ -486,8 +559,9 @@ def get_links(page_url, referer="", player_page=None, max_age=None):
             result = (saved["title"], [tuple(x) for x in saved["media"]], [tuple(x) for x in saved["hosted"]],
                       [tuple(x) for x in saved["embeds"]], [tuple(x) for x in saved["pages"]],
                       saved["final"], saved["search"])
-            THUMBS.update(saved["thumbs"])
-            PAGE.update(saved["page"])
+            if not _stop_reading.is_set():
+                THUMBS.update(saved["thumbs"])
+                PAGE.update(saved["page"])
             xbmc.log("[Link Grabber] reading %s (saved copy)" % page_url, xbmc.LOGINFO)
             return result
         except Exception:    # nothing saved (or something unreadable): read the page itself
@@ -503,7 +577,7 @@ def get_links(page_url, referer="", player_page=None, max_age=None):
 
     found = list(parser.links)
     page = {}     # this page's details; shared in PAGE at the end (pages read side by side don't mix)
-    clean = html_text.replace("\\/", "/").replace("\\u002F", "/").replace("&amp;", "&")
+    clean = script_text(html_text)
     found += [(m, "", "media", "") for m in RAW_MEDIA_RE.findall(clean)]
     found += [(m, "", "media", "") for m in PLAYER_FIELD_RE.findall(clean)]
     found += [(m, "", "embed", "") for m in EMBED_FIELD_RE.findall(clean)]
@@ -538,6 +612,7 @@ def get_links(page_url, referer="", player_page=None, max_age=None):
                 entry["kind"] = kind
 
     home = host_of(final_url)
+    hi_catalogue = himovies.is_site(final_url)
     same_site = setting_on("same_site")
     media, hosted, embeds, pages = [], [], [], []
     media_names = set()
@@ -551,16 +626,22 @@ def get_links(page_url, referer="", player_page=None, max_age=None):
             continue
         if not label or (ext in MEDIA_EXT and re.search(r"\bdownload\b", label, re.IGNORECASE)):
             label = pretty_name(full)
-        if len(label) > 90:
+        if hi_catalogue and himovies.is_site(full) and himovies.TITLE.fullmatch(urllib.parse.urlsplit(full).path):
+            # (the label as the page has it: a made-up one would repeat the year and "Watch Online")
+            label = himovies.catalogue_title(urllib.parse.urlsplit(full).path.strip("/").split("/")[-1],
+                                             entry["label"])
+        elif len(label) > 90:
             label = label[:87].rstrip() + "..."
         if thumb:
             thumbs[full] = thumb
 
         if ext in MEDIA_EXT:
-            if label in media_names:
+            if player_page is None and label in media_names:
                 continue          # same file offered twice
             media_names.add(label)
             media.append((full, label))
+        elif hi_catalogue and himovies.is_card(full):
+            pages.append((full, label))      # never a player, even if its card has a data-url
         elif is_hosted_video(full):
             hosted.append((full, label))
         elif kind == "embed":
@@ -574,8 +655,9 @@ def get_links(page_url, referer="", player_page=None, max_age=None):
                 continue
             pages.append((full, label))
 
-    THUMBS.update(thumbs)
-    PAGE.update(page)
+    if not _stop_reading.is_set():            # (a page that comes in after Cancel mustn't change the list shown)
+        THUMBS.update(thumbs)
+        PAGE.update(page)
     result = (parser.title.strip(), media, hosted, embeds, pages, final_url, search_template(parser, final_url))
     if lgcache.worth_keeping(html_text):
         record = {"title": result[0], "media": list(media), "hosted": list(hosted), "embeds": list(embeds),
@@ -673,6 +755,27 @@ def add_page(label, url, referer, icon="DefaultFolder.png", thumb="", plot=""):
     if the page has no video (or lots of them), its links are shown instead."""
     thumb = thumb or THUMBS.get(url, "")
     list_url = build_url(mode="browse", url=url, ref=referer)
+    if himovies.is_site(url):
+        # A catalogue can list dozens of episodes from different shows. It is never a player.
+        path = urllib.parse.urlsplit(url).path
+        title = himovies.TITLE.fullmatch(path)
+        episode = himovies.EP.fullmatch(path)
+        if title and title[1] == "series":
+            add_folder(label, build_url(mode="episodes", url=url, ref=referer, show=label),
+                       "DefaultTVShows.png", thumb=thumb)
+        elif title or episode:
+            if episode:
+                label = himovies.episode_title(url, label)
+            icon = "DefaultTVShows.png" if episode else "DefaultMovies.png"
+            if setting_on("autoplay"):
+                add_playable(label, build_url(mode="auto", url=url, ref=referer, here="1", title=label, poster=thumb),
+                             icon, thumb=thumb)
+            else:                # its own list has the Play item: it needs the name and picture too
+                add_folder(label, build_url(mode="browse", url=url, ref=referer, title=label, poster=thumb),
+                           icon, thumb=thumb)
+        else:
+            add_folder(label, list_url, icon, thumb=thumb, plot=plot)
+        return
     if setting_on("autoplay"):
         add_playable(label, build_url(mode="auto", url=url, ref=referer, title=plain(label)), icon,
                      menu=[("Show links on this page", "Container.Update(%s)" % list_url)], thumb=thumb, plot=plot)
@@ -688,13 +791,27 @@ def add_back():
     if setting_on("netflix_home"):
         add_action("[B]Home screen[/B]", build_url(mode="home"), ICON,
                    plot="Back to Link Grabber's home screen with the rows of posters.")
-    if xbmc.Player().isPlayingVideo() and now_playing_entry():
-        add_action("Load subtitles for current video", build_url(mode="load_captions"), "DefaultSubtitles.png")
 
 
 def finish_list(content="videos"):
     xbmcplugin.setContent(HANDLE, content)
     xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=False)
+
+
+def show_as_grid(links):
+    """Lists with pictures look like a streaming app's wall of posters instead of rows of text.
+    (500 is the wall in Kodi's own skin, Estuary; other skins keep whatever they normally use.)"""
+    pictures = sum(1 for url, _ in links if THUMBS.get(url))
+    if pictures < 3 or pictures * 2 < len(links) or not setting_on("picture_grid") or xbmc.getSkinDir() != "skin.estuary":
+        return
+    for _ in range(20):                       # Kodi needs a moment to put the new list on screen
+        if xbmc.getInfoLabel("Container.FolderPath") == CLICKED:
+            break
+        xbmc.sleep(50)
+    else:
+        return                                # it's gone somewhere else meanwhile
+    if xbmc.getInfoLabel("Container.Viewmode") != "Wall":
+        xbmc.executebuiltin("Container.SetViewMode(500)")
 
 
 def go_to(plugin_url):
@@ -705,7 +822,7 @@ def go_to(plugin_url):
 def main_menu():
     xbmcplugin.setPluginCategory(HANDLE, "Link Grabber")
     add_back()
-    add_folder("[B]Search HiMovies[/B]", build_url(mode="hi_find"), "DefaultAddonsSearch.png")
+    add_action("[B]Search HiMovies[/B]", build_url(mode="hi_search"), "DefaultAddonsSearch.png")
     unfinished = [e for e in lghistory.load().values() if not lghistory.is_finished(e) and e.get("pos", 0) > 30]
     if unfinished:
         add_folder("[COLOR orange][B]Continue watching[/B][/COLOR]  " + grey("%d" % len(unfinished)),
@@ -756,30 +873,34 @@ def matches(words, label, url):
 
 
 def hi_prompt():
-    """A cached non-folder Search button cannot return a directory to Kodi."""
+    """Keep the query in the directory URL so Back and refresh don't reopen the keyboard."""
     words = xbmcgui.Dialog().input("Search HiMovies · Movie or series").strip()
     if words:
         go_to(build_url(mode="hi_search", q=words))
 
 
-def hi_search(words=""):
-    if not words:
-        words = xbmcgui.Dialog().input("Search HiMovies · Movie or series").strip()
-    if not words:
-        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
-        return
+def hi_search(words):
     match = SE_RE.search(words) or X_RE.search(words)
     requested = (int(match[1]), int(match[2])) if match else None
     title = words[:match.start()].strip() if match and match.start() else words
-    term, _ = himovies.query_parts(title)
+    term, year = himovies.query_parts(title)
     root = himovies.ROOT
-    try:
-        source, final = fetch(root + "livesearch?q=" + urllib.parse.quote(term), root)
-        rows = himovies.ranked(source, final, title)
-    except Exception as err:
-        show_error(root, err)
-        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
-        return
+    # A bare number can be part of the title (Blade Runner 2049) or a release year.
+    terms = [title, term] if year and not title.endswith(")") else [term]
+    rows, final = [], root
+    for search in terms:
+        try:
+            source, final = fetch(root + "livesearch?q=" + urllib.parse.quote(search), root)
+        except Exception as err:
+            if rows:
+                break                         # the first search did find something: show that
+            xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+            show_error(root, err)
+            return
+        known = {row[3] for row in rows}
+        rows = himovies.rank(rows + [row for row in himovies.ranked(source, final, title) if row[3] not in known], title)
+        if rows and himovies.normalize(rows[0][0]) == himovies.normalize(title):
+            break
     xbmcplugin.setPluginCategory(HANDLE, "HiMovies · " + words)
     add_back()
     count = 0
@@ -803,7 +924,7 @@ def hi_search(words=""):
     finish_list()
 
 
-def browse(page_url, referer="", highlight="", mine=False):
+def browse(page_url, referer="", highlight="", mine=False, name="", poster=""):
     if himovies.is_site(page_url):
         path = urllib.parse.urlsplit(page_url).path
         if mine:
@@ -811,23 +932,24 @@ def browse(page_url, referer="", highlight="", mine=False):
         if highlight:
             hi_search(highlight)
             return
-        if path.startswith("/watch-series/"):
-            show_episodes(page_url, referer, "")
+        movie = himovies.TITLE.fullmatch(path)
+        episode = himovies.EP.fullmatch(path)
+        if movie and movie[1] == "series":
+            show_episodes(page_url, referer, name)
             return
-        if path.startswith(("/watch-movie/", "/episode/")):
+        if movie or episode:
+            label = name or (himovies.catalogue_title(movie[2]) if movie else himovies.episode_title(page_url, ""))
+            xbmcplugin.setPluginCategory(HANDLE, label)
             add_back()
-            label = pretty_name(page_url)
-            if path.startswith("/watch-movie/"):
-                label = re.sub(r"(?i)\s+watch online$", "", label)
-            add_playable(label, build_url(mode="auto", url=page_url, ref=referer, here="1", title=label),
-                         "DefaultMovies.png")
+            add_playable(label, build_url(mode="auto", url=page_url, ref=referer, here="1", title=label, poster=poster),
+                         "DefaultTVShows.png" if episode else "DefaultMovies.png", thumb=poster)
             finish_list()
             return
     try:
         title, media, hosted, embeds, pages, final_url, search_tmpl = get_links(page_url, referer)
     except Exception as err:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)   # first, so Kodi isn't left waiting
         show_error(page_url, err)
-        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
     if mine:
         lghistory.remember_site(page_url, short_name(title) if title else host_of(final_url), PAGE["image"])
@@ -837,7 +959,10 @@ def browse(page_url, referer="", highlight="", mine=False):
     add_back()
 
     if himovies.is_site(final_url):
-        add_folder("[B]Search HiMovies[/B]", build_url(mode="hi_find"), "DefaultAddonsSearch.png",
+        # Only movie and episode pages have a player. Whatever looks like one here is a card or an advert.
+        pages = pages + [(u, l) for u, l in hosted + embeds if himovies.is_site(u)]
+        media, hosted, embeds = [], [], []
+        add_action("[B]Search HiMovies[/B]", build_url(mode="hi_search"), "DefaultAddonsSearch.png",
                    plot="Search for a movie or series by title.")
     else:
         add_action("[B]Search this website[/B]", build_url(mode="search", tmpl=search_tmpl, ref=final_url),
@@ -872,9 +997,11 @@ def browse(page_url, referer="", highlight="", mine=False):
         add_page("%s  %s" % (label, grey("player · " + host_of(url))), url, final_url,
                  "DefaultVideoPlaylists.png", thumb=THUMBS.get(url, PAGE["image"]))
 
-    if setting_on("show_pages"):
-        for url, label in pages:
-            add_page(label, url, final_url)
+    shown = pages
+    if not setting_on("show_pages"):         # (a HiMovies list's titles are its videos, not just links)
+        shown = [(u, l) for u, l in pages if himovies.is_site(final_url) and himovies.is_card(u)]
+    for url, label in shown:
+        add_page(label, url, final_url)
 
     if hidden:
         add_folder(grey("More links on this page (%d)" % hidden), build_url(mode="browse", url=final_url, ref=referer))
@@ -886,16 +1013,22 @@ def browse(page_url, referer="", highlight="", mine=False):
         xbmcgui.Dialog().notification("Link Grabber", "No links found on this page", ICON)
 
     finish_list()
+    show_as_grid(media + hosted + embeds + shown)
 
 
 def show_episodes(page_url, referer, show, season=None, number=None):
     """A show's page: seasons first (if there are several), then its episodes in order."""
+    if himovies.is_site(page_url):
+        series = himovies.TITLE.fullmatch(urllib.parse.urlsplit(page_url).path)
+        if not series or series[1] != "series":
+            browse(page_url, referer)         # an old link that took a catalogue page for a show
+            return
     try:
         title, media, _, _, pages, final_url, search_tmpl = get_links(page_url, referer)
         get_links_cache["media"] = media
     except Exception as err:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)   # first, so Kodi isn't left waiting
         show_error(page_url, err)
-        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
     is_hi = himovies.is_site(final_url)
     show = (himovies.clean(title) if is_hi else show or short_name(title or "")) or show or host_of(final_url)
@@ -1136,30 +1269,44 @@ def subtitle_for(markup, origin):
         return ""
 
 
-def now_playing_entry():
-    title = xbmc.getInfoLabel("VideoPlayer.Title")
-    return next((entry for key, entry in lghistory.load().items()
-                 if himovies.is_site(key) and title and entry.get("title") == title
-                 and entry.get("page", "").startswith("https://")), None)
+HI_SECONDS = 60              # no new player or stream is tried after this long
+HI_STREAMS = 6               # how many streams of one player are tried
 
 
-def load_captions():
-    player = xbmc.Player()
-    entry = now_playing_entry()
-    if not entry or not player.isPlayingVideo():
-        return
+def stream_works(stream, origin):
+    """Reads the first few bytes, with the headers Kodi will send, to see whether this is really a video."""
+    address, _, options = with_headers(stream, origin).partition("|")
+    if not address.startswith(("http://", "https://")) or "verifypeer" in options.lower():
+        return True              # something only Kodi itself can open
+    headers = dict(urllib.parse.parse_qsl(options))
+    ext = extension_of(address)
+    if ext not in ("m3u8", "mpd"):
+        headers["Range"] = "bytes=0-1023"
     try:
-        playing = player.getPlayingFile()
-        markup, origin = fetch(entry["page"])
-        path = subtitle_for(markup, origin)
-        if path and player.isPlayingVideo() and playing == player.getPlayingFile():
-            player.setSubtitles(path)
-            player.showSubtitles(True)
-            xbmcgui.Dialog().notification("Link Grabber", "Subtitles enabled", ICON)
-            return
+        with opener().open(urllib.request.Request(address, headers=headers), timeout=6) as result:
+            start = result.read(1024).lstrip(b"\xef\xbb\xbf \t\r\n")
     except Exception as err:
-        xbmc.log("[Link Grabber] Caption load failed: %s" % type(err).__name__, xbmc.LOGINFO)
-    xbmcgui.Dialog().notification("Link Grabber", "No matching subtitles available", ICON)
+        xbmc.log("[Link Grabber] Stream on %s unavailable (%s)" % (host_of(address), type(err).__name__), xbmc.LOGINFO)
+        return False
+    if ext == "m3u8":
+        return start.startswith(b"#EXTM3U")
+    if ext == "mpd":
+        return b"<?xml" in start or b"<MPD" in start
+    return bool(start) and start[:1] not in (b"<", b"{")      # (a web page or an error message)
+
+
+def hi_details(source, final):
+    """Fills in what the link that was clicked didn't say: picture, series and next episode."""
+    try:
+        parser = LinkParser()
+        parser.feed(source)
+        found = himovies.details(final, parser.title, parser.image, [link[0] for link in parser.links])
+    except Exception as err:
+        xbmc.log("[Link Grabber] No details on this page (%s)" % type(err).__name__, xbmc.LOGINFO)
+        return
+    for name in ("title", "poster") if PARAMS.get("showpage") else tuple(found):
+        if found.get(name) and not PARAMS.get(name):
+            PARAMS[name] = found[name]
 
 
 def hi_stream(page_url, referer, progress):
@@ -1167,36 +1314,42 @@ def hi_stream(page_url, referer, progress):
     source, final = fetch(page_url, referer, 0)      # always fresh: the player list needs today's token
     if progress.iscanceled():
         return None
-    servers = himovies.servers(final, source, opener(), USER_AGENT)
+    hi_details(source, final)
+    page_path = urllib.parse.urlsplit(final).path
+    servers = [s for s in himovies.servers(final, source, opener(), USER_AGENT)
+               if not himovies.is_trailer(s, page=page_path)]
+    deadline = time.monotonic() + HI_SECONDS
+    stop = lambda: progress.iscanceled() or time.monotonic() > deadline
     for index, server in enumerate(servers[:5]):
-        if progress.iscanceled():
+        if stop():
             return None
         progress.update(25 + index * 12, "Opening player %d…" % (index + 1))
-        try:
-            player_page = {}
-            if extension_of(server) in VIDEO_EXT:
-                candidates = [(server, final)]
-            else:
+        player_page = {}
+        candidates = [(server, final)]
+        if extension_of(server) not in VIDEO_EXT:
+            try:
                 links = get_links(server, final, player_page, max_age=0)
                 candidates = [(u, links[5]) for u, label in sorted(links[1], key=lambda m: media_rank(m[0]))
-                              if extension_of(u) in VIDEO_EXT and "trailer" not in (u + label).lower()]
-            for stream, origin in candidates:
-                if progress.iscanceled():
-                    return None
-                if extension_of(stream) == "m3u8":
-                    headers = dict(urllib.parse.parse_qsl(with_headers(stream, origin).partition("|")[2]))
-                    request = urllib.request.Request(stream, headers=headers)
-                    with opener().open(request, timeout=8) as result:
-                        if not result.read(512).lstrip().startswith(b"#EXTM3U"):
-                            continue
+                              if extension_of(u) in VIDEO_EXT and not himovies.is_trailer(u, label, page_path)]
+            except Exception as err:
+                candidates = []
+                xbmc.log("[Link Grabber] Player %s unavailable (%s)" %
+                         (host_of(server), type(err).__name__), xbmc.LOGINFO)
+        for stream, origin in candidates[:HI_STREAMS]:
+            if stop():
+                return None
+            if stream_works(stream, origin):
                 return stream, origin, player_page
-            if is_hosted_video(server):
-                resolved = resolver().resolve(server)
-                if resolved:
-                    return resolved, final, player_page
+        if stop():
+            return None
+        try:
+            resolved = resolver().resolve(server) if is_hosted_video(server) else None
         except Exception as err:
-            xbmc.log("[Link Grabber] Player %s unavailable (%s)" %
+            resolved = None
+            xbmc.log("[Link Grabber] ResolveURL failed on %s (%s)" %
                      (host_of(server), type(err).__name__), xbmc.LOGINFO)
+        if resolved and not stop() and stream_works(resolved, final):
+            return resolved, final, player_page
     return None
 
 
@@ -1204,10 +1357,14 @@ def auto_play(page_url, referer, here=False, wanted_title="", episode=False):
     if extension_of(page_url) in MEDIA_EXT:      # already a video file: just play it
         play(page_url, referer, wanted_title)
         return
+    list_url = build_url(mode="browse", url=page_url, ref=referer)
+    on_hi = himovies.is_site(page_url)
+    if on_hi and not urllib.parse.urlsplit(page_url).path.startswith(("/episode/", "/watch-movie/")):
+        give_up(list_url, None)                  # an old link to a catalogue page or a show: neither has a player
+        return
     progress = xbmcgui.DialogProgress()
     progress.create("Link Grabber", "Finding the video on %s…" % host_of(page_url))
-    list_url = build_url(mode="browse", url=page_url, ref=referer)
-    if himovies.is_site(page_url) and urllib.parse.urlsplit(page_url).path.startswith(("/episode/", "/watch-movie/")):
+    if on_hi:
         try:
             found = hi_stream(page_url, referer, progress)
             captions = ""
@@ -1222,7 +1379,7 @@ def auto_play(page_url, referer, here=False, wanted_title="", episode=False):
             return
         progress.close()
         if found and not canceled:
-            play(found[0], found[1], wanted_title, PARAMS.get("poster", ""), captions)
+            play(found[0], found[1], wanted_title or PARAMS.get("title", ""), PARAMS.get("poster", ""), captions)
         else:
             xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
             if not canceled:
@@ -1302,6 +1459,9 @@ def ask_resume():
     return entry["pos"] if choice == 0 else 0
 
 
+ROOM_FOR_ARROW = "\u00a0" * 8              # (spaces that Kodi doesn't trim)
+
+
 def play(media_url, referer, title="", image="", captions=""):
     entry = lghistory.load().get(CURRENT)
     if PARAMS.get("resume") == "1" and entry and not lghistory.is_finished(entry) and entry.get("pos", 0) > 0:
@@ -1310,10 +1470,16 @@ def play(media_url, referer, title="", image="", captions=""):
         offset = ask_resume()
     if offset is None:
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        for _ in range(30):                   # Kodi calls that a failure and says so; it was only a change of mind
+            if (xbmc.getCondVisibility("Window.IsActive(okdialog)")       # that message, not some other one
+                    and xbmc.getInfoLabel("Control.GetLabel(1)") == xbmc.getLocalizedString(16026)):
+                xbmc.executebuiltin("Dialog.Close(okdialog,true)")
+                break
+            xbmc.sleep(50)
         return
     title = plain(title) or pretty_name(media_url.split("|")[0])
     replay = CLICKED.replace("&restart=1", "").replace("&resume=1", "")
-    import time                                   # "sent" lets the helper tell this video from one still playing
+    # "sent" lets the helper tell this video from one still playing
     lghistory.tell_helper({"key": CURRENT, "replay": replay, "title": title, "page": referer,
                            "offset": offset, "image": image, "captions": bool(captions),
                            "next": next_episode_url(), "next_title": PARAMS.get("next_title", ""),
@@ -1322,7 +1488,11 @@ def play(media_url, referer, title="", image="", captions=""):
     if captions:
         item.setSubtitles([captions])
         xbmc.log("[Link Grabber] Attached subtitle track", xbmc.LOGINFO)
-    item.setInfo("video", {"title": title})
+    # Kodi writes this title in the top left corner of the player: moved over, there's room for the back arrow
+    # (unless Kodi's skin has moved it already, for an arrow of its own)
+    room = "" if (not setting_on("skip_buttons") or lgscreen.on_a_tv()
+                  or xbmc.getCondVisibility("Skin.HasSetting(touchmode)")) else ROOM_FOR_ARROW
+    item.setInfo("video", {"title": room + title})
     if image:
         item.setArt({"thumb": image, "poster": image, "fanart": image})
     if extension_of(media_url.split("|")[0]) == "m3u8":
@@ -1352,8 +1522,8 @@ def play_next_episode(show_page, show, after, referer):
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         show_error(show_page, err)
         return
-    eps = sorted((himovies.episodes(final_url, pages) if himovies.is_site(final_url)
-                  else episodes_in(pages)).items())
+    is_hi = himovies.is_site(final_url)       # (its names come ready to use: cleaning them again breaks "McGregor")
+    eps = sorted((himovies.episodes(final_url, pages) if is_hi else episodes_in(pages)).items())
     s, e = (int(x) for x in after.split(","))
     later = [(k, v) for k, v in eps if k > (s, e)]
     if not later:
@@ -1361,7 +1531,7 @@ def play_next_episode(show_page, show, after, referer):
         xbmcgui.Dialog().notification("Link Grabber", "That was the last episode", ICON)
         return
     (ns, ne), (url, label) = later[0]
-    name = episode_name(label, (ns, ne))
+    name = label if is_hi else episode_name(label, (ns, ne))
     title = "%s S%02dE%02d%s" % (show, ns, ne, (" · " + name) if name and name.lower() != show.lower() else "")
     # Behave exactly as if this episode had been clicked in the list (so progress and the next one work).
     poster = PARAMS.get("poster", "")
@@ -1371,7 +1541,7 @@ def play_next_episode(show_page, show, after, referer):
         PARAMS["poster"] = poster
     if len(later) > 1:
         (s2, e2), (_, label2) = later[1]
-        name2 = episode_name(label2, (s2, e2))
+        name2 = label2 if is_hi else episode_name(label2, (s2, e2))
         PARAMS["next_title"] = "%s S%02dE%02d%s" % (show, s2, e2, (" · " + name2) if name2 and name2.lower() != show.lower()
                                                     else "")
     CLICKED = build_url(**PARAMS)
@@ -1417,11 +1587,12 @@ def ask_search(tmpl, referer):
 
 def scan_site(start_url, words, max_pages=40):
     """For sites with no search box: read this page and the pages it links to, keep what matches."""
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
     progress = xbmcgui.DialogProgress()
     progress.create("Link Grabber", "Searching %s for \"%s\"…" % (host_of(start_url), words))
     found = {"media": [], "hosted": [], "embeds": [], "pages": []}
     seen = set()
+    _stop_reading.clear()
 
     def collect(result):
         _, media, hosted, embeds, pages, _, _ = result
@@ -1432,34 +1603,69 @@ def scan_site(start_url, words, max_pages=40):
                     found[key].append((url, label))
         return pages
 
+    pool = ThreadPoolExecutor(max_workers=3)              # gentle on a phone's memory
+    waiting, done, total = set(), 0, 1
     try:
-        first_pages = collect(get_links(start_url))
-        to_read = [u for u, _ in first_pages][:max_pages]
-        done = 0
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            jobs = [pool.submit(get_links, u, start_url) for u in to_read]
-            for job in as_completed(jobs):
+        first = pool.submit(get_links, start_url)
+        waiting = {first}
+        while waiting and not progress.iscanceled():
+            finished, waiting = wait(waiting, timeout=0.3, return_when=FIRST_COMPLETED)
+            if progress.iscanceled():
+                break
+            for job in finished:              # (finished pages aren't kept: they'd all stay in memory)
                 done += 1
-                progress.update(int(100 * done / max(len(jobs), 1)),
-                                "Searching %s for \"%s\"…\nRead %d of %d pages" % (host_of(start_url), words,
-                                                                                done, len(jobs)))
-                if progress.iscanceled():
-                    break
+                if job is first:
+                    to_read = [u for u, _ in collect(job.result())][:max_pages]      # an error here is shown
+                    if progress.iscanceled():
+                        break
+                    waiting = {pool.submit(get_links, u, start_url) for u in to_read}
+                    total += len(to_read)
+                    first = None
+                    continue
                 try:
                     collect(job.result())
                 except Exception:
-                    pass
+                    pass                      # one page that won't open doesn't spoil the search
+            if finished:
+                progress.update(int(100 * done / total), "Searching %s for \"%s\"…\nRead %d of %d pages"
+                                % (host_of(start_url), words, done, total))
+        if progress.iscanceled():
+            _stop_reading.set()
     finally:
+        for job in waiting:                   # Cancel means now, not after 40 pages
+            job.cancel()                      # (shutdown's cancel_futures needs Python 3.9; Kodi on Windows has 3.8)
+        pool.shutdown(wait=False)
         progress.close()
+    return found
+
+
+def saved_scan(start_url, words):
+    """Kodi asks for this list again whenever a video from it stops: the results of the last few minutes are
+    reused then, instead of searching the whole website again. (A cancelled search isn't kept.)"""
+    key = "scan:%d:%d:%s:%s" % (LINKS_FORMAT, setting_on("same_site"), words.lower(), start_url)
+    saved = lgcache.get(key, lgcache.PAGE_SECONDS)
+    try:
+        found = {kind: [tuple(x) for x in saved["found"][kind]] for kind in ("media", "hosted", "embeds", "pages")}
+        THUMBS.update(saved["thumbs"])
+        return found
+    except Exception:            # nothing saved (or something unreadable): search the website
+        pass
+    found = scan_site(start_url, words)
+    if any(found.values()) and not _stop_reading.is_set() and lgcache.cacheable(start_url):
+        shown = {url for items in found.values() for url, _ in items}
+        lgcache.put(key, {"found": found, "thumbs": {u: t for u, t in THUMBS.items() if u in shown}})
     return found
 
 
 def scan_results(start_url, words):
     try:
-        found = scan_site(start_url, words)
+        found = saved_scan(start_url, words)
     except Exception as err:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)   # first, so Kodi isn't left waiting
         show_error(start_url, err)
-        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
+    if _stop_reading.is_set() and not any(found.values()):
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)   # cancelled: stay on the list it was started from
         return
     PAGE["image"] = ""
     xbmcplugin.setPluginCategory(HANDLE, "Search: " + words)
@@ -1471,7 +1677,7 @@ def scan_results(start_url, words):
                      thumb=THUMBS.get(url, ""))
     for url, label in found["hosted"]:
         add_playable("%s  %s" % (label, grey(host_of(url))), build_url(mode="resolve", url=url, ref=start_url,
-                                                                       title=label), "DefaultVideo.png")
+                                                                       title=label), "DefaultVideo.png", thumb=THUMBS.get(url, ""))
     for url, label in found["embeds"]:
         add_page("%s  %s" % (label, grey("player · " + host_of(url))), url, start_url, "DefaultVideoPlaylists.png")
     for url, label in found["pages"]:
@@ -1479,22 +1685,23 @@ def scan_results(start_url, words):
     if not any(found.values()):
         xbmcgui.Dialog().notification("Link Grabber", "Nothing found for \"%s\"" % words, ICON)
     finish_list()
+    show_as_grid([link for links in found.values() for link in links])
 
 
 def router(query):
     params = dict(urllib.parse.parse_qsl(query))
     mode = params.get("mode")
-    if mode == "load_captions":
-        load_captions()
-    elif mode == "hi_find":
-        hi_search()
+    if mode == "hi_find":        # older links open this as a list: end it, then go to one with the words in it
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        hi_prompt()
     elif mode == "hi_search":
         if params.get("q"):
             hi_search(params["q"])
         else:
             hi_prompt()
     elif mode == "browse":
-        browse(params["url"], params.get("ref", ""), params.get("hl", ""), params.get("mine") == "1")
+        browse(params["url"], params.get("ref", ""), params.get("hl", ""), params.get("mine") == "1",
+               params.get("title", ""), params.get("poster", ""))
     elif mode == "forget_site":
         lghistory.forget_site(params["url"])
         xbmc.executebuiltin("Container.Refresh")

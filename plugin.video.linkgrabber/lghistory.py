@@ -94,12 +94,20 @@ def tell_helper(info):
 SITES_FILE = os.path.join(FOLDER, "my_sites.json")
 
 
-def load_sites():
-    try:
-        with open(SITES_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
+def load_sites(strict=False):
+    """Your saved web addresses. strict: as in load() - a busy file is never mistaken for an empty list."""
+    for attempt in range(5):
+        try:
+            with open(SITES_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as err:
+            if attempt == 4:
+                if strict and isinstance(err, OSError):
+                    raise
+                return []
+            time.sleep(0.1)
 
 
 def save_sites(sites):
@@ -107,8 +115,16 @@ def save_sites(sites):
 
 
 def remember_site(url, name="", image=""):
+    """Saves the address. Failing to (a locked file) must never stop the website itself from opening."""
+    try:
+        _remember_site(url, name, image)
+    except OSError:
+        pass
+
+
+def _remember_site(url, name, image):
     """Adds the address to the top of the list, or fills in its name and picture if it's already there."""
-    sites = load_sites()
+    sites = load_sites(strict=True)
     old = next((s for s in sites if s["url"] == url), None)
     if old:
         changed = False
@@ -126,4 +142,4 @@ def remember_site(url, name="", image=""):
 
 
 def forget_site(url):
-    save_sites([s for s in load_sites() if s["url"] != url])
+    save_sites([s for s in load_sites(strict=True) if s["url"] != url])

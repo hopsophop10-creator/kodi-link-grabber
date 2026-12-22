@@ -1,298 +1,96 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Made by tests/make_home_xml.py - edit that and run it again rather than editing this file. -->
 <window>
-  <defaultcontrol always="true">200</defaultcontrol>
-  <controls>
-    <control type="image">
-      <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture colordiffuse="FF0B0F19">lg_white.png</texture>
-    </control>
-
-    <!-- big picture of the highlighted title (it fades out behind the first row) -->
-    <control type="group">
-      <animation effect="fade" start="0" end="100" time="300">WindowOpen</animation>
-      <control type="image">
-        <left>700</left><top>0</top><width>1220</width><height>600</height>
-        <aspectratio>scale</aspectratio><fadetime>350</fadetime>
-        <texture background="true">$INFO[Window.Property(hero.fanart)]</texture>
-      </control>
-      <control type="image">
-        <left>700</left><top>0</top><width>900</width><height>600</height>
-        <texture>lg_fade_left.png</texture>
-      </control>
-      <control type="image">
-        <left>700</left><top>240</top><width>1220</width><height>360</height>
-        <texture>lg_fade_bottom.png</texture>
-      </control>
-    </control>
-
-    <!-- top bar: Back on the left, then the name, then the buttons on the right -->
-    <control type="button" id="106">
-      <left>60</left><top>38</top><width>168</width><height>60</height>
-      <font>font13</font><textoffsetx>70</textoffsetx><align>left</align><aligny>center</aligny>
-      <textcolor>FFE6EDF5</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-      <texturefocus border="20" colordiffuse="FF5AD8FF">lg_round.png</texturefocus>
-      <texturenofocus border="20" colordiffuse="26FFFFFF">lg_round.png</texturenofocus>
-      <label>[B]Back[/B]</label>
-      <onright>100</onright><ondown>200</ondown>
-    </control>
-    <control type="image">
-      <left>82</left><top>50</top><width>36</width><height>36</height>
-      <texture colordiffuse="FFE6EDF5">lg_icon_back.png</texture>
-      <visible>!Control.HasFocus(106)</visible>
-    </control>
-    <control type="image">
-      <left>82</left><top>50</top><width>36</width><height>36</height>
-      <texture colordiffuse="FF0B0F19">lg_icon_back.png</texture>
-      <visible>Control.HasFocus(106)</visible>
-    </control>
-    <control type="image">
-      <left>256</left><top>40</top><width>56</width><height>56</height>
-      <texture>lg_logo.png</texture>
-    </control>
-    <control type="label">
-      <left>326</left><top>40</top><width>330</width><height>56</height><aligny>center</aligny>
-      <font>font30_title</font><textcolor>FF5AD8FF</textcolor><label>[B]LINK GRABBER[/B]</label>
-    </control>
-    <control type="grouplist" id="100">
-      <left>660</left><top>40</top><width>1200</width><height>56</height>
-      <orientation>horizontal</orientation><itemgap>16</itemgap><align>right</align>
-      <onleft>106</onleft><ondown>200</ondown>
-        <control type="button" id="101">
-          <width min="60" max="420">auto</width><height>56</height>
-          <font>font13</font><textoffsetx>28</textoffsetx><align>center</align><aligny>center</aligny>
-          <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-          <texturefocus colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-          <texturenofocus colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
-          <label>Search</label>
-        </control>
-        <control type="button" id="102">
-          <width min="60" max="420">auto</width><height>56</height>
-          <font>font13</font><textoffsetx>28</textoffsetx><align>center</align><aligny>center</aligny>
-          <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-          <texturefocus colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-          <texturenofocus colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
-          <label>Open a website</label>
-        </control>
-        <control type="button" id="104">
-          <width min="60" max="420">auto</width><height>56</height>
-          <font>font13</font><textoffsetx>28</textoffsetx><align>center</align><aligny>center</aligny>
-          <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-          <texturefocus colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-          <texturenofocus colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
-          <label>List view</label>
-        </control>
-        <control type="button" id="105">
-          <width min="60" max="420">auto</width><height>56</height>
-          <font>font13</font><textoffsetx>28</textoffsetx><align>center</align><aligny>center</aligny>
-          <textcolor>FFC9D4E3</textcolor><focusedcolor>FF0B0F19</focusedcolor>
-          <texturefocus colordiffuse="FF5AD8FF">lg_pill.png</texturefocus>
-          <texturenofocus colordiffuse="1AFFFFFF">lg_pill.png</texturenofocus>
-          <label>Settings</label>
-        </control>
-    </control>
-
-    <!-- what's highlighted: its name, a line about it (e.g. where you stopped), and its web address -->
-    <control type="label">
-      <left>80</left><top>132</top><width>1100</width><height>76</height>
-      <font>font52_title</font><textcolor>FFFFFFFF</textcolor><scroll>false</scroll>
-      <label>$INFO[Window.Property(hero.title)]</label>
-    </control>
-    <control type="label">
-      <left>82</left><top>210</top><width>1100</width><height>40</height>
-      <font>font13</font><textcolor>FF5AD8FF</textcolor>
-      <label>$INFO[Window.Property(hero.info)]</label>
-    </control>
-    <control type="label">
-      <left>82</left><top>254</top><width>1100</width><height>40</height>
-      <font>font13</font><textcolor>FFB8C3D3</textcolor>
-      <label>$INFO[Window.Property(hero.plot)]</label>
-    </control>
-
-    <!-- rows of posters -->
-    <control type="grouplist" id="200">
-      <left>0</left><top>330</top><width>1920</width><height>750</height>
-      <orientation>vertical</orientation><itemgap>8</itemgap><scrolltime tween="cubic" easing="out">300</scrolltime>
-      <pagecontrol>250</pagecontrol>
-      <onup>100</onup>
-      <control type="group" id="400">
-        <height>370</height><width>1920</width>
-        <visible>!Integer.IsGreater(Container(301).NumItems,0)</visible>
-        <control type="label">
-          <left>80</left><top>0</top><width>1200</width><height>50</height>
-          <font>font27</font><textcolor>FFF2F5FA</textcolor><aligny>center</aligny><label>[B]Continue watching[/B]</label>
-        </control>
-        <control type="image">
-          <left>76</left><top>60</top><width>830</width><height>282</height>
-          <texture border="20" colordiffuse="14FFFFFF">lg_round.png</texture>
-        </control>
-        <control type="label">
-          <left>76</left><top>157</top><width>830</width><height>44</height>
-          <font>font13</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-          <label>[B]Nothing to continue yet[/B]</label>
-        </control>
-        <control type="label">
-          <left>76</left><top>207</top><width>830</width><height>38</height>
-          <font>font12</font><textcolor>FF9AA6B8</textcolor><align>center</align><aligny>center</aligny>
-          <label>Start a video and it will wait for you here.</label>
-        </control>
-      </control>
-      <control type="group" id="401">
-        <height>370</height><width>1920</width>
-        <visible>Integer.IsGreater(Container(301).NumItems,0)</visible>
-        <control type="label">
-          <left>80</left><top>0</top><width>1200</width><height>50</height>
-          <font>font27</font><textcolor>FFF2F5FA</textcolor><aligny>center</aligny><label>[B]Continue watching[/B]</label>
-        </control>
-        <control type="fixedlist" id="301">
-          <left>66</left><top>50</top><width>1820</width><height>320</height>
-          <orientation>horizontal</orientation><focusposition>0</focusposition><movement>7</movement>
-          <scrolltime tween="cubic" easing="out">260</scrolltime>
-          <itemlayout width="214" height="310">
-            <control type="group">
-              <control type="image">
-                <left>0</left><top>4</top><width>208</width><height>300</height>
-                <texture>lg_shadow.png</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <texture colordiffuse="FF1B2436">lg_white.png</texture>
-              </control>
-              <control type="label">
-                <left>20</left><top>20</top><width>168</width><height>262</height>
-                <font>font13</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-                <wrapmultiline>true</wrapmultiline><label>$INFO[ListItem.Label]</label>
-                <visible>String.IsEmpty(ListItem.Art(thumb))</visible>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <aspectratio>scale</aspectratio><fadetime>200</fadetime>
-                <texture background="true">$INFO[ListItem.Art(thumb)]</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>282</top><width>188</width><height>10</height>
-                <texture colordiffuse="FFFF9F43">lg_white.png</texture>
-                <visible>!String.IsEmpty(ListItem.Property(progress))</visible>
-              </control>
-            </control>
-          </itemlayout>
-          <focusedlayout width="214" height="310">
-            <control type="group">
-              <animation effect="zoom" start="100" end="106" center="104,151" time="160" tween="sine" easing="out">Focus</animation>
-              <control type="image">
-                <left>0</left><top>4</top><width>208</width><height>300</height>
-                <texture>lg_shadow.png</texture>
-              </control>
-              <control type="image">
-                <left>6</left><top>6</top><width>196</width><height>290</height>
-                <texture colordiffuse="FF5AD8FF">lg_white.png</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <texture colordiffuse="FF1B2436">lg_white.png</texture>
-              </control>
-              <control type="label">
-                <left>20</left><top>20</top><width>168</width><height>262</height>
-                <font>font13</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-                <wrapmultiline>true</wrapmultiline><label>$INFO[ListItem.Label]</label>
-                <visible>String.IsEmpty(ListItem.Art(thumb))</visible>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <aspectratio>scale</aspectratio><fadetime>200</fadetime>
-                <texture background="true">$INFO[ListItem.Art(thumb)]</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>282</top><width>188</width><height>10</height>
-                <texture colordiffuse="FFFF9F43">lg_white.png</texture>
-                <visible>!String.IsEmpty(ListItem.Property(progress))</visible>
-              </control>
-            </control>
-          </focusedlayout>
-        </control>
-      </control>
-      <control type="group" id="402">
-        <height>370</height><width>1920</width>
-        <visible>Integer.IsGreater(Container(302).NumItems,0)</visible>
-        <control type="label">
-          <left>80</left><top>0</top><width>1200</width><height>50</height>
-          <font>font27</font><textcolor>FFF2F5FA</textcolor><aligny>center</aligny><label>[B]Your websites[/B]</label>
-        </control>
-        <control type="fixedlist" id="302">
-          <left>66</left><top>50</top><width>1820</width><height>320</height>
-          <orientation>horizontal</orientation><focusposition>0</focusposition><movement>7</movement>
-          <scrolltime tween="cubic" easing="out">260</scrolltime>
-          <itemlayout width="214" height="310">
-            <control type="group">
-              <control type="image">
-                <left>0</left><top>4</top><width>208</width><height>300</height>
-                <texture>lg_shadow.png</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <texture colordiffuse="FF1B2436">lg_white.png</texture>
-              </control>
-              <control type="label">
-                <left>20</left><top>20</top><width>168</width><height>262</height>
-                <font>font13</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-                <wrapmultiline>true</wrapmultiline><label>$INFO[ListItem.Label]</label>
-                <visible>String.IsEmpty(ListItem.Art(thumb))</visible>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <aspectratio>scale</aspectratio><fadetime>200</fadetime>
-                <texture background="true">$INFO[ListItem.Art(thumb)]</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>282</top><width>188</width><height>10</height>
-                <texture colordiffuse="FFFF9F43">lg_white.png</texture>
-                <visible>!String.IsEmpty(ListItem.Property(progress))</visible>
-              </control>
-            </control>
-          </itemlayout>
-          <focusedlayout width="214" height="310">
-            <control type="group">
-              <animation effect="zoom" start="100" end="106" center="104,151" time="160" tween="sine" easing="out">Focus</animation>
-              <control type="image">
-                <left>0</left><top>4</top><width>208</width><height>300</height>
-                <texture>lg_shadow.png</texture>
-              </control>
-              <control type="image">
-                <left>6</left><top>6</top><width>196</width><height>290</height>
-                <texture colordiffuse="FF5AD8FF">lg_white.png</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <texture colordiffuse="FF1B2436">lg_white.png</texture>
-              </control>
-              <control type="label">
-                <left>20</left><top>20</top><width>168</width><height>262</height>
-                <font>font13</font><textcolor>FFDDE6F0</textcolor><align>center</align><aligny>center</aligny>
-                <wrapmultiline>true</wrapmultiline><label>$INFO[ListItem.Label]</label>
-                <visible>String.IsEmpty(ListItem.Art(thumb))</visible>
-              </control>
-              <control type="image">
-                <left>10</left><top>10</top><width>188</width><height>282</height>
-                <aspectratio>scale</aspectratio><fadetime>200</fadetime>
-                <texture background="true">$INFO[ListItem.Art(thumb)]</texture>
-              </control>
-              <control type="image">
-                <left>10</left><top>282</top><width>188</width><height>10</height>
-                <texture colordiffuse="FFFF9F43">lg_white.png</texture>
-                <visible>!String.IsEmpty(ListItem.Property(progress))</visible>
-              </control>
-            </control>
-          </focusedlayout>
-        </control>
-      </control>
-    </control>
-    <control type="scrollbar" id="250">
-      <left>1890</left><top>340</top><width>26</width><height>730</height>
-      <texturesliderbackground border="0,12,0,12" colordiffuse="1FFFFFFF">lg_scroll.png</texturesliderbackground>
-      <texturesliderbar border="0,12,0,12" colordiffuse="66FFFFFF">lg_scroll.png</texturesliderbar>
-      <texturesliderbarfocus border="0,12,0,12" colordiffuse="FF5AD8FF">lg_scroll.png</texturesliderbarfocus>
-      <orientation>vertical</orientation><showonepage>false</showonepage>
-      <onleft>200</onleft>
-    </control>
-  </controls>
+<defaultcontrol always="true">110</defaultcontrol>
+<controls>
+<control type="group"><left>0</left><top>0</top><width>1920</width><height>1080</height>
+<control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture colordiffuse="FF0C0C10">lg_white.png</texture></control>
+<control type="image"><left>729</left><top>0</top><width>1191</width><height>500</height><aspectratio aligny="top">scale</aspectratio><fadetime>350</fadetime><texture background="true" colordiffuse="B3FFFFFF">$INFO[Window.Property(hero.fanart)]</texture></control>
+<control type="image"><left>727</left><top>0</top><width>833</width><height>502</height><texture colordiffuse="FF0C0C10">lg_shade_left.png</texture></control>
+<control type="image"><left>727</left><top>200</top><width>1193</width><height>302</height><texture colordiffuse="FF0C0C10">lg_shade_bottom.png</texture></control>
+<control type="button" id="106"><left>56</left><top>18</top><width>128</width><height>132</height><label></label><texturefocus>lg_blank.png</texturefocus><texturenofocus>lg_blank.png</texturenofocus><onright>101</onright><ondown>110</ondown></control>
+<control type="image"><left>70</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="33FFFFFF">lg_circle.png</texture><visible>!Control.HasFocus(106)</visible></control>
+<control type="image"><left>70</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="FFFFFFFF">lg_circle.png</texture><visible>Control.HasFocus(106)</visible></control>
+<control type="image"><left>96</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_icon_back.png</texture><visible>!Control.HasFocus(106)</visible></control>
+<control type="image"><left>96</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_icon_back.png</texture><visible>Control.HasFocus(106)</visible></control>
+<control type="button" id="101"><left>1476</left><top>18</top><width>128</width><height>132</height><label></label><texturefocus>lg_blank.png</texturefocus><texturenofocus>lg_blank.png</texturenofocus><onleft>106</onleft><onright>104</onright><ondown>110</ondown></control>
+<control type="image"><left>1490</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="33FFFFFF">lg_circle.png</texture><visible>!Control.HasFocus(101)</visible></control>
+<control type="image"><left>1490</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="FFFFFFFF">lg_circle.png</texture><visible>Control.HasFocus(101)</visible></control>
+<control type="image"><left>1516</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_icon_search.png</texture><visible>!Control.HasFocus(101)</visible></control>
+<control type="image"><left>1516</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_icon_search.png</texture><visible>Control.HasFocus(101)</visible></control>
+<control type="button" id="104"><left>1606</left><top>18</top><width>128</width><height>132</height><label></label><texturefocus>lg_blank.png</texturefocus><texturenofocus>lg_blank.png</texturenofocus><onleft>101</onleft><onright>105</onright><ondown>110</ondown></control>
+<control type="image"><left>1620</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="33FFFFFF">lg_circle.png</texture><visible>!Control.HasFocus(104)</visible></control>
+<control type="image"><left>1620</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="FFFFFFFF">lg_circle.png</texture><visible>Control.HasFocus(104)</visible></control>
+<control type="image"><left>1646</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_icon_list.png</texture><visible>!Control.HasFocus(104)</visible></control>
+<control type="image"><left>1646</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_icon_list.png</texture><visible>Control.HasFocus(104)</visible></control>
+<control type="button" id="105"><left>1736</left><top>18</top><width>128</width><height>132</height><label></label><texturefocus>lg_blank.png</texturefocus><texturenofocus>lg_blank.png</texturenofocus><onleft>104</onleft><ondown>110</ondown></control>
+<control type="image"><left>1750</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="33FFFFFF">lg_circle.png</texture><visible>!Control.HasFocus(105)</visible></control>
+<control type="image"><left>1750</left><top>34</top><width>100</width><height>100</height><texture colordiffuse="FFFFFFFF">lg_circle.png</texture><visible>Control.HasFocus(105)</visible></control>
+<control type="image"><left>1776</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_icon_settings.png</texture><visible>!Control.HasFocus(105)</visible></control>
+<control type="image"><left>1776</left><top>60</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_icon_settings.png</texture><visible>Control.HasFocus(105)</visible></control>
+<control type="label"><left>70</left><top>164</top><width>1100</width><height>76</height><font>font52_title</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[Window.Property(hero.title)]</label></control>
+<control type="label"><left>70</left><top>240</top><width>1100</width><height>44</height><font>font14</font><textcolor>FFB9B9C3</textcolor><aligny>center</aligny><label>$INFO[Window.Property(hero.info)]</label></control>
+<control type="group"><left>70</left><top>296</top><width>300</width><height>128</height><visible>!String.IsEmpty(Window.Property(hero.resume))</visible>
+<control type="button" id="110"><left>0</left><top>0</top><width>300</width><height>128</height><label></label><texturefocus colordiffuse="FFFFFFFF">lg_button_300.png</texturefocus><texturenofocus colordiffuse="E6FFFFFF">lg_button_300.png</texturenofocus><onright>102</onright>
+<onup condition="[!String.IsEmpty(Window.Property(hero.resume))]">101</onup><onup condition="![!String.IsEmpty(Window.Property(hero.resume))]">102</onup>
+<ondown condition="[!String.IsEmpty(Window.Property(hero.resume))]">301</ondown><ondown condition="![!String.IsEmpty(Window.Property(hero.resume))]">102</ondown></control>
+<control type="image"><left>34</left><top>40</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_play.png</texture></control>
+<control type="label"><left>100</left><top>0</top><width>184</width><height>128</height><font>font37</font><textcolor>FF0C0C10</textcolor><aligny>center</aligny><label>$INFO[Window.Property(hero.button)]</label></control>
+</control>
+<control type="group"><left>0</left><top>0</top><animation effect="slide" end="-324,0" time="0" condition="![!String.IsEmpty(Window.Property(hero.resume))]">Conditional</animation>
+<control type="group"><left>394</left><top>296</top><width>420</width><height>128</height>
+<control type="button" id="102"><left>0</left><top>0</top><width>420</width><height>128</height><label></label><texturefocus colordiffuse="FFFFFFFF">lg_button_420.png</texturefocus><texturenofocus colordiffuse="40FFFFFF">lg_button_420.png</texturenofocus><onup>101</onup><onleft>110</onleft><ondown>301</ondown></control>
+<control type="image"><left>34</left><top>40</top><width>48</width><height>48</height><texture colordiffuse="FF0C0C10">lg_plus.png</texture><visible>Control.HasFocus(102)</visible></control>
+<control type="label"><left>100</left><top>0</top><width>304</width><height>128</height><font>font37</font><textcolor>FF0C0C10</textcolor><aligny>center</aligny><label>Open a website</label><visible>Control.HasFocus(102)</visible></control>
+<control type="image"><left>34</left><top>40</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_plus.png</texture><visible>!Control.HasFocus(102)</visible></control>
+<control type="label"><left>100</left><top>0</top><width>304</width><height>128</height><font>font37</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>Open a website</label><visible>!Control.HasFocus(102)</visible></control>
+</control>
+</control>
+<control type="label"><left>70</left><top>446</top><width>900</width><height>52</height><font>font37</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>[B]Continue watching[/B]</label><visible>Integer.IsGreater(Container(301).NumItems,0)</visible></control>
+<control type="list" id="301"><left>66</left><top>506</top><width>1854</width><height>244</height><orientation>horizontal</orientation><scrolltime tween="cubic" easing="out">260</scrolltime><onup>110</onup><ondown>302</ondown><visible>Integer.IsGreater(Container(301).NumItems,0)</visible>
+<itemlayout width="444" height="244">
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="FF25252E">lg_mask_card.png</texture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><aspectratio>scale</aspectratio><fadetime>200</fadetime><texture background="true">$INFO[ListItem.Art(thumb)]</texture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="F0000000">lg_shade_bottom.png</texture></control>
+<control type="label"><left>28</left><top>154</top><width>372</width><height>44</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label></control>
+<control type="progress"><left>28</left><top>208</top><width>372</width><height>8</height><info>ListItem.PercentPlayed</info><texturebg colordiffuse="59FFFFFF">lg_white.png</texturebg><lefttexture></lefttexture><midtexture colordiffuse="FFF5333F">lg_white.png</midtexture><righttexture></righttexture><overlaytexture></overlaytexture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="FF0C0C10">lg_corners_card.png</texture></control>
+</itemlayout>
+<focusedlayout width="444" height="244">
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="FF25252E">lg_mask_card.png</texture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><aspectratio>scale</aspectratio><fadetime>200</fadetime><texture background="true">$INFO[ListItem.Art(thumb)]</texture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="F0000000">lg_shade_bottom.png</texture></control>
+<control type="label"><left>28</left><top>154</top><width>372</width><height>44</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label></control>
+<control type="progress"><left>28</left><top>208</top><width>372</width><height>8</height><info>ListItem.PercentPlayed</info><texturebg colordiffuse="59FFFFFF">lg_white.png</texturebg><lefttexture></lefttexture><midtexture colordiffuse="FFF5333F">lg_white.png</midtexture><righttexture></righttexture><overlaytexture></overlaytexture></control>
+<control type="image"><left>4</left><top>4</top><width>420</width><height>236</height><texture colordiffuse="FF0C0C10">lg_corners_card.png</texture></control>
+<control type="image"><left>0</left><top>0</top><width>428</width><height>244</height><texture>lg_ring_card.png</texture><visible>Control.HasFocus(301)</visible></control>
+</focusedlayout>
+</control>
+<control type="label"><left>70</left><top>446</top><width>900</width><height>52</height><font>font37</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>[B]Continue watching[/B]</label><visible>!Integer.IsGreater(Container(301).NumItems,0)</visible></control>
+<control type="image"><left>70</left><top>510</top><width>864</width><height>236</height><texture colordiffuse="FF17171D">lg_button_864.png</texture><visible>!Integer.IsGreater(Container(301).NumItems,0)</visible></control>
+<control type="label"><left>70</left><top>510</top><width>864</width><height>236</height><font>font14</font><textcolor>FFB9B9C3</textcolor><aligny>center</aligny><label>Videos you start will wait for you here</label><align>center</align><visible>!Integer.IsGreater(Container(301).NumItems,0)</visible></control>
+<control type="label"><left>70</left><top>776</top><width>900</width><height>52</height><font>font37</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>[B]Your websites[/B]</label></control>
+<control type="list" id="302"><left>66</left><top>836</top><width>1854</width><height>176</height><orientation>horizontal</orientation><scrolltime tween="cubic" easing="out">260</scrolltime><onup>301</onup>
+<itemlayout width="404" height="176">
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="FF25252E">lg_mask_site.png</texture></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><aspectratio>scale</aspectratio><fadetime>200</fadetime><texture background="true">$INFO[ListItem.Art(thumb)]</texture></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="A6000000">lg_white.png</texture><visible>!String.IsEmpty(ListItem.Art(thumb))</visible></control>
+<control type="image"><left>28</left><top>64</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_plus.png</texture><visible>String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="label"><left>92</left><top>4</top><width>276</width><height>168</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label><visible>String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="label"><left>24</left><top>4</top><width>340</width><height>168</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label><align>center</align><visible>!String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="FF0C0C10">lg_corners_site.png</texture></control>
+</itemlayout>
+<focusedlayout width="404" height="176">
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="FF25252E">lg_mask_site.png</texture></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><aspectratio>scale</aspectratio><fadetime>200</fadetime><texture background="true">$INFO[ListItem.Art(thumb)]</texture></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="A6000000">lg_white.png</texture><visible>!String.IsEmpty(ListItem.Art(thumb))</visible></control>
+<control type="image"><left>28</left><top>64</top><width>48</width><height>48</height><texture colordiffuse="FFFFFFFF">lg_plus.png</texture><visible>String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="label"><left>92</left><top>4</top><width>276</width><height>168</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label><visible>String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="label"><left>24</left><top>4</top><width>340</width><height>168</height><font>font14</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><label>$INFO[ListItem.Label]</label><align>center</align><visible>!String.IsEqual(ListItem.Property(action),type)</visible></control>
+<control type="image"><left>4</left><top>4</top><width>380</width><height>168</height><texture colordiffuse="FF0C0C10">lg_corners_site.png</texture></control>
+<control type="image"><left>0</left><top>0</top><width>388</width><height>176</height><texture>lg_ring_site.png</texture><visible>Control.HasFocus(302)</visible></control>
+</focusedlayout>
+</control>
+</control>
+</controls>
 </window>

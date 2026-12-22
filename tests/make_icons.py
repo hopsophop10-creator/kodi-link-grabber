@@ -1,7 +1,4 @@
-"""Draws the extra pictures the home screen uses (white shapes; the skin XML colours them).
-   lg_round.png  - rounded box for buttons (use with border="20" so the corners stay round)
-   lg_scroll.png - a thin rounded strip with see-through sides, so a wide (easy to touch)
-                   scrollbar still looks slim (use with border="0,12,0,12")
+"""Draws the round buttons' icons (make_icons2.py draws everything else).
    lg_icon_*.png - icons for the big phone buttons and the Back button
 Run:  python make_icons.py   (writes into the add-on's skins/Default/media folder)"""
 import math
@@ -42,18 +39,6 @@ def ring(d, cx, cy, r, width):
     d.ellipse(((cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s), outline=WHITE, width=int(width * s))
 
 
-def round_box():
-    img, d = canvas(64)
-    d.rounded_rectangle((0, 0, 64 * SS - 1, 64 * SS - 1), radius=20 * SS, fill=WHITE)
-    finish(img, 64, "lg_round.png")
-
-
-def scroll_strip():
-    img, d = canvas(64)
-    d.rounded_rectangle((24 * SS, 0, 40 * SS - 1, 64 * SS - 1), radius=8 * SS, fill=WHITE)
-    finish(img, 64, "lg_scroll.png")
-
-
 def icon_back():
     img, d = canvas(128)
     line(d, [(100, 64), (30, 64)], 13)
@@ -66,17 +51,6 @@ def icon_search():
     ring(d, 54, 54, 31, 12)
     line(d, [(78, 78), (104, 104)], 15)
     finish(img, 128, "lg_icon_search.png")
-
-
-def icon_web():
-    img, d = canvas(128)
-    s = SS
-    ring(d, 64, 64, 46, 9)
-    d.ellipse((44 * s, 18 * s, 84 * s, 110 * s), outline=WHITE, width=8 * s)        # middle line of the globe
-    line(d, [(22, 64), (106, 64)], 8)                                              # equator
-    line(d, [(30, 42), (98, 42)], 6)
-    line(d, [(30, 86), (98, 86)], 6)
-    finish(img, 128, "lg_icon_web.png")
 
 
 def icon_list():
@@ -109,10 +83,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         MEDIA = sys.argv[1]
     os.makedirs(MEDIA, exist_ok=True)
-    round_box()
-    scroll_strip()
     icon_back()
     icon_search()
-    icon_web()
     icon_list()
     icon_settings()

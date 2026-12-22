@@ -334,6 +334,7 @@ class WX:
     def setProperty(s, k, v): s.props[k] = v
     def getProperty(s, k): return s.props.get(k, "")
     def getFocusId(s): return s.focus
+    def setFocusId(s, i): s.focus = i
     def close(s): pass
 
 
@@ -363,7 +364,7 @@ print("   home screen filled in %s" % ms(took))
 check(not downloads, "nothing downloaded, even with an empty cache and no internet")
 check(took < 0.5, "both rows filled straight away")
 sites = w.getControl(302).items
-check(sites and sites[-1].label == "+  Open a website", "Your websites row is there, ending with '+  Open a website'")
+check(sites and sites[-1].label == "Open a website", "Your websites row is there, ending with 'Open a website'")
 check(w.getProperty("hero.title") != "", "the big picture shows something (%s)" % w.getProperty("hero.title"))
 check(not w.getProperty("status"), "no 'Loading...' or 'Couldn't reach' message")
 home.lg.download = real_download

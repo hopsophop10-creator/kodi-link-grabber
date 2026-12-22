@@ -151,7 +151,7 @@ w = new_window(phone=True)
 check("opening the home screen reads nothing from the internet", not DOWNLOADS, DOWNLOADS)
 home.lg.download = real_download
 sites = w.getControl(home.SITES_ROW).items
-check("Your websites row ends with '+  Open a website'", sites and sites[-1].label == "+  Open a website",
+check("Your websites row ends with 'Open a website'", sites and sites[-1].label == "Open a website",
       [i.label for i in sites])
 check("layout property says phone", w.getProperty("layout") == "phone", w.props.get("layout"))
 check("home screen's window id saved for the Home item", WINDOWS[10000].get(home.HOME_PROP) == str(w.wid))
@@ -163,7 +163,18 @@ class Act:
     def getId(self): return self.i
 
 
-# hero: only redrawn when the highlighted poster changes
+# the big title: on a phone it stays on the video last watched, as nothing is 'highlighted' by touch
+w.latest, w.hero_key = w.getControl(301).items[0], None
+w.focus, w.getControl(301).sel = 301, 2
+w.onAction(Act(2))
+check("phone: the big title is the video last watched", w.getProperty("hero.title") == "Film 0", w.props)
+check("...with a Resume button", w.getProperty("hero.button") == "Resume" and w.getProperty("hero.resume") == "1", w.props)
+out.clear()
+w.onClick(110)
+check("Resume plays it", ("BUILTIN", "PlayMedia(plugin://x/?v=0&resume=1)") in out, out)
+w.getControl(301).sel, w.hero_key, w.phone = 0, None, False
+
+# with a remote or mouse: only redrawn when the highlighted poster changes
 w.focus = 301
 w.onAction(Act(2))                                   # right arrow
 check("hero follows the highlighted poster", w.getProperty("hero.title") == "Film 0", w.getProperty("hero.title"))
@@ -184,8 +195,33 @@ check("end of a swipe updates the hero", w.getProperty("hero.title") == "Film 2"
 w.focus = 302
 w.getControl(302).sel = len(w.getControl(302).items) - 1
 w.onAction(Act(2))
-check("hero on '+  Open a website' says what it does", w.getProperty("hero.plot") == "Type in any web address.",
-      w.getProperty("hero.plot"))
+w.focus, w.getControl(301).sel = 301, 1
+w.onAction(Act(2))
+w.focus = 110
+w.onAction(Act(2))
+out.clear()
+w.onClick(110)
+check("remote: Resume plays the one that was highlighted", ("BUILTIN", "PlayMedia(plugin://x/?v=1&resume=1)") in out, out)
+w.focus = 302
+w.onAction(Act(2))
+check("on 'Open a website' the big title goes back to the video last watched", w.getProperty("hero.title") == "Film 0",
+      w.getProperty("hero.title"))
+w.phone = True
+
+w_new = new_window(phone=True, half_watched=0)
+w_new.latest, w_new.hero_key = None, None
+w_new.update_hero()
+check("nothing watched yet: an invitation, and no Resume button", w_new.getProperty("hero.resume") == ""
+      and w_new.getProperty("hero.title") == "Find something to watch", w_new.props)
+for size, name in (((2400, 1080), home.XML_PHONE), ((1080, 2340), home.XML_PHONE), ((2048, 1536), home.XML_TABLET),
+                   ((1334, 750), home.XML_TV)):
+    g.getScreenWidth, g.getScreenHeight = (lambda v=size[0]: v), (lambda v=size[1]: v)
+    check("%dx%d screen gets %s" % (size + (name,)), home.layout_file(True) == name, home.layout_file(True))
+g.getScreenWidth, g.getScreenHeight = (lambda: 2556), (lambda: 1179)
+KODI["platform"] = {"IOS"}
+check("iPhone with a notch gets its own", home.layout_file(True) == home.XML_IPHONE, home.layout_file(True))
+KODI["platform"] = set()
+g.getScreenWidth, g.getScreenHeight = (lambda: 1600), (lambda: 720)
 
 # swipes up/down between the two rows
 out.clear()
@@ -204,7 +240,7 @@ w_empty.onAction(Act(541))
 check("flick down skips an empty Continue watching row", w_empty.focus == 302, w_empty.focus)
 w.focus = 101
 w.onAction(Act(532))                                 # two-finger flick up from the top buttons
-check("flick up from the buttons goes into the rows", w.focus == 200, w.focus)
+check("flick up from the buttons goes into the rows", w.focus == 301, w.focus)
 w.focus = 101
 w.onAction(Act(541))
 check("flick down on the buttons does nothing", w.focus == 101, w.focus)
@@ -214,7 +250,7 @@ w.focus = 301
 w.getControl(301).sel = 1
 out.clear()
 w.onClick(301)
-check("clicking a Continue watching poster plays it", ("BUILTIN", "PlayMedia(plugin://x/?v=1)") in out, out)
+check("clicking a Continue watching poster plays it", ("BUILTIN", "PlayMedia(plugin://x/?v=1&resume=1)") in out, out)
 w.getControl(302).sel = len(w.getControl(302).items) - 1
 STATE["input"] = "www.example.com"
 remembered = []
@@ -224,9 +260,14 @@ out.clear()
 w.onClick(302)
 home.lghistory.remember_site = real_remember
 opened = [o for o in out if o[0] == "BUILTIN" and o[1].startswith("ActivateWindow(Videos,")]
-check("'+  Open a website' asks for an address, saves it and opens it", opened and "mode=browse" in opened[0][1]
+check("'Open a website' asks for an address, saves it and opens it", opened and "mode=browse" in opened[0][1]
       and "www.example.com" in urllib.parse.unquote(opened[0][1]) and remembered == ["https://www.example.com"],
       (out, remembered))
+out.clear()
+for _ in range(3):
+    home.open_list("plugin://x/?mode=menu")
+check("opening the same list again gives Kodi a new address each time, or it would go back to an old page",
+      len(out) == 3 and out[0] != out[1] != out[2] and all("mode=menu" in o[1] for o in out), out)
 if len(w.getControl(302).items) > 1:
     w.getControl(302).sel = 0
     out.clear()
@@ -271,6 +312,7 @@ KODI.update(platform={"Android"}, w="2400", h="1080", layout="0", switch_once=Tr
 home.main()
 names = [c.xml for c in CREATED]
 check("stale id -> a new home screen opens", bool(CREATED), out)
+check("Kodi's trail starts afresh, so Back from a list comes home", ("BUILTIN", "ActivateWindow(Home)") in out, out)
 check("phone first, then reopened as TV after the setting changed",
       names == [home.XML_PHONE, home.XML_TV], names)
 check("window id forgotten when the home screen closes", home.HOME_PROP not in WINDOWS[10000], WINDOWS[10000])

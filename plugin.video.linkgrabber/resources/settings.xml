@@ -29,9 +29,10 @@
     <setting id="autoplay_next" type="bool" label="Play the next episode automatically" default="true"/>
     <setting id="countdown_seconds" type="slider" label="Countdown before it starts (seconds)" default="10" range="3,1,30" option="int" enable="eq(-1,true)"/>
     <setting type="lsep" label="Skip buttons"/>
-    <setting id="skip_buttons" type="bool" label="Show -10 / +10 buttons when the player menu is open" default="true"/>
+    <setting id="skip_buttons" type="bool" label="Show skip buttons and a back arrow in the player menu" default="true"/>
     <setting id="skip_seconds" type="slider" label="Seconds each button skips" default="10" range="5,5,60" option="int" enable="eq(-1,true)"/>
     <setting type="lsep" label="Screen"/>
+    <setting id="picture_grid" type="bool" label="Show lists that have pictures as a grid of posters" default="true"/>
     <setting id="screen_layout" type="enum" label="Home screen layout" values="Auto (big touch buttons on phones and tablets)|TV or computer|Phone or tablet (big touch buttons)" default="0"/>
     <setting type="lsep" label="Speed"/>
     <setting id="clear_cache" type="action" label="Clear saved pages (if a website looks out of date)" action="RunPlugin(plugin://plugin.video.linkgrabber/?mode=clear_cache)" option="close"/>

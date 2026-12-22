@@ -14,11 +14,11 @@ src=open("C:/Users/hopso/kodi-link-grabber/plugin.video.linkgrabber/service.py")
 class P:
     played=[]
     def isPlaying(s): return False
-    def play(s,u,i): P.played.append((u[:70], i.label))
+
 class Mon:
     def abortRequested(s): return False
     def waitForAbort(s,t=0): return False
-sys.modules["xbmc"].Player=P; sys.modules["xbmc"].Monitor=Mon
+sys.modules["xbmc"].executebuiltin=lambda c,*a: P.played.append(c[:90]); sys.modules["xbmc"].Player=P; sys.modules["xbmc"].Monitor=Mon
 ns={}; exec(src, ns)
 ns["play_next"]({"next":"plugin://plugin.video.linkgrabber/?mode=nextep&x=1","next_title":"Space Patrol S02E01"}, wait=3)
 print("COUNTDOWN then plays:", P.played)
